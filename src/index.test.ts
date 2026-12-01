@@ -651,9 +651,12 @@ describe('Cost Estimator Clarity & Multi-Model Pricing', () => {
     expect(estimateCost(1000000, 'claude')).toBeCloseTo(2.00, 5);
   });
 
-  it('should calculate cost accurately for DeepSeek-V4.1-Flash conservative peak cache-miss ($0.30 per 1M tokens)', () => {
-    expect(estimateCost(1000000, 'deepseek')).toBeCloseTo(0.30, 5);
+  it('should calculate cost accurately for DeepSeek V4.1 Flash conservative peak cache-miss ($0.30 per 1M tokens)', () => {
+    expect(estimateCost(1000000, 'deepseek-flash')).toBeCloseTo(0.30, 5);
     expect(estimateCost(1000000, 'deepseek-v4.1-flash')).toBeCloseTo(0.30, 5);
+    expect(estimateCost(1000000, 'deepseek')).toBeCloseTo(0.30, 5);
+    expect(getModelPricing('deepseek-v4.1-flash')?.id).toBe('deepseek-flash');
+    expect(getModelPricing('deepseek')?.id).toBe('deepseek-flash');
   });
 
   it('should resolve current model pricing and reject retired or unknown models', () => {
@@ -1402,9 +1405,10 @@ describe('Phase 6: Resource Limits, Tokenizer Accounting & Safeguards', () => {
     expect(claudePricing?.isProxy).toBe(true);
     expect(claudePricing?.name).toBe('Claude Sonnet 5.5');
 
-    const deepseekPricing = getModelPricing('deepseek');
+    const deepseekPricing = getModelPricing('deepseek-flash');
     expect(deepseekPricing?.isProxy).toBe(true);
-    expect(deepseekPricing?.name).toBe('DeepSeek-V4.1-Flash');
+    expect(deepseekPricing?.id).toBe('deepseek-flash');
+    expect(deepseekPricing?.name).toBe('DeepSeek V4.1 Flash');
   });
 
   it('should accurately detect token budget boundary conditions', () => {

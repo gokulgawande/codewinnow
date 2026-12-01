@@ -65,7 +65,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
     pricingSource: 'https://openai.com/api/pricing/',
     pricingVerifiedDate: '2026-12-01',
     isProxy: true,
-    notes: 'cl100k_base proxy estimate; standard input rate $2.00/1M tokens (<=272K input tokens), doubling to $4.00/1M tokens for requests >272K input tokens. Input-only estimate; excludes prompt caching, batch discounts, and output tokens.',
+    notes: 'cl100k_base proxy estimate; standard input rate $2.00/1M tokens (<=272K) and $4.00/1M tokens (>272K). Threshold decision is approximate using exported context cl100k_base proxy tokens; excludes system prompts, conversation history, and request framing, so actual provider billing tier may differ.',
   },
   'claude-sonnet-5-5': {
     id: 'claude-sonnet-5-5',
@@ -76,11 +76,11 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
     pricingSource: 'https://www.anthropic.com/pricing',
     pricingVerifiedDate: '2026-12-01',
     isProxy: true,
-    notes: 'cl100k_base proxy estimate (Anthropic uses a proprietary tokenizer); flat standard input rate $2.00/1M tokens across the 1M context window. Input-only estimate; excludes prompt caching, batch discounts, and output tokens.',
+    notes: 'cl100k_base proxy estimate (Anthropic uses a proprietary tokenizer); flat standard input rate $2.00/1M tokens across the 1M context window. Input-only estimate; excludes system prompts, conversation history, prompt caching, batch discounts, and output tokens.',
   },
-  'deepseek-v4.1-flash': {
-    id: 'deepseek-v4.1-flash',
-    name: 'DeepSeek-V4.1-Flash',
+  'deepseek-flash': {
+    id: 'deepseek-flash',
+    name: 'DeepSeek V4.1 Flash',
     provider: 'DeepSeek',
     costPer1k: 0.0003,
     costPerMillion: 0.3,
@@ -88,7 +88,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
     pricingSource: 'https://api-docs.deepseek.com/quick_start/pricing',
     pricingVerifiedDate: '2026-12-01',
     isProxy: true,
-    notes: 'cl100k_base proxy estimate; conservative peak cache-miss input rate $0.30/1M tokens (01:00-04:00 & 06:00-10:00 UTC Mon-Fri; off-peak cache-miss is $0.15/1M; cache-hit is $0.006/1M peak / $0.003/1M off-peak). Input-only estimate; excludes output tokens.',
+    notes: 'cl100k_base proxy estimate for deepseek-flash (DeepSeek-V4.1-Flash-1017); conservative peak cache-miss input rate $0.30/1M tokens (01:00-04:00 & 06:00-10:00 UTC Mon-Fri; off-peak cache-miss is $0.15/1M; cache-hit is $0.006/1M peak / $0.003/1M off-peak). Input-only estimate; excludes output tokens.',
   },
 };
 
@@ -104,10 +104,11 @@ const MODEL_ALIASES: Record<string, string> = {
   'claude-sonnet': 'claude-sonnet-5-5',
   'claude': 'claude-sonnet-5-5',
   'sonnet': 'claude-sonnet-5-5',
-  'deepseek-v4.1-flash': 'deepseek-v4.1-flash',
-  'deepseek-v4-1-flash': 'deepseek-v4.1-flash',
-  'deepseek-flash': 'deepseek-v4.1-flash',
-  'deepseek': 'deepseek-v4.1-flash',
+  'deepseek-flash': 'deepseek-flash',
+  'deepseek-v4.1-flash': 'deepseek-flash',
+  'deepseek-v4-1-flash': 'deepseek-flash',
+  'deepseek-v4.1-flash-1017': 'deepseek-flash',
+  'deepseek': 'deepseek-flash',
 };
 
 /**

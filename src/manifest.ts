@@ -154,7 +154,7 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
       currency: 'USD',
       pricingVerifiedDate: pricing ? pricing.pricingVerifiedDate : null,
       pricingSource: pricing ? pricing.pricingSource : null,
-      disclaimer: 'Proxy input-only estimate under cl100k_base; excludes prompt framing, chat history, output tokens, caching, and variable time-of-day or batch discounts.',
+      disclaimer: 'Approximate proxy input-only estimate under cl100k_base for the exported context packet; excludes system prompts, conversation history, other request framing, output tokens, caching, and variable discounts. Any long-context threshold is approximate and actual provider billing tiers may differ.',
     },
     budget: {
       maxFileSizeMb,

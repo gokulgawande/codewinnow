@@ -82,7 +82,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
     // Verify totals and cost estimations
     expect(output).toContain('Total tokens (cl100k_base):');
     expect(output).toContain('Estimated input cost (proxy for GPT-6.2 Sol):');
-    expect(output).toContain('Token counts are computed under cl100k_base for the full exported artifact.');
+    expect(output).toContain('Token counts are computed under cl100k_base for the exported context packet only.');
   });
 
   it('should run standard command and output formatted Markdown to stdout', () => {
@@ -125,7 +125,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
     expect(stdout).toContain('</documents>');
   });
 
-  it('should support --model for Claude Sonnet 5.5 and DeepSeek-V4.1-Flash cost estimations and reject retired models', () => {
+  it('should support --model for Claude Sonnet 5.5 and DeepSeek V4.1 Flash cost estimations and reject retired models', () => {
     const claudeResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'claude-sonnet-5-5'], {
       cwd: testDir,
       encoding: 'utf-8',
@@ -135,14 +135,22 @@ describe('CodeWinnow E2E CLI Tests', () => {
     expect(claudeResult.stdout).toContain('Claude Sonnet 5.5');
     expect(claudeResult.stdout).toContain('$2/1M input tokens');
 
-    const deepseekResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'deepseek'], {
+    const deepseekResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'deepseek-flash'], {
       cwd: testDir,
       encoding: 'utf-8',
     });
 
     expect(deepseekResult.status).toBe(0);
-    expect(deepseekResult.stdout).toContain('DeepSeek-V4.1-Flash');
+    expect(deepseekResult.stdout).toContain('DeepSeek V4.1 Flash');
     expect(deepseekResult.stdout).toContain('$0.3/1M input tokens, peak cache-miss');
+
+    const deepseekAliasResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'deepseek-v4.1-flash'], {
+      cwd: testDir,
+      encoding: 'utf-8',
+    });
+
+    expect(deepseekAliasResult.status).toBe(0);
+    expect(deepseekAliasResult.stdout).toContain('DeepSeek V4.1 Flash');
 
     const retiredResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'gpt-4'], {
       cwd: testDir,
@@ -170,7 +178,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('XML format');
-    expect(result.stdout).toContain('DeepSeek-V4.1-Flash');
+    expect(result.stdout).toContain('DeepSeek V4.1 Flash');
     expect(result.stdout).toContain('code.ts');
     expect(result.stdout).not.toContain('test.spec.ts');
 
@@ -195,7 +203,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('XML format');
-    expect(result.stdout).toContain('DeepSeek-V4.1-Flash');
+    expect(result.stdout).toContain('DeepSeek V4.1 Flash');
     expect(result.stdout).toContain('code.ts');
     expect(result.stdout).not.toContain('test.spec.ts');
 

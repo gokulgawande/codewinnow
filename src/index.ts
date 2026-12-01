@@ -31,7 +31,7 @@ program
     }
     return normalized as OutputFormat;
   })
-  .option('-m, --model <name>', `Model for input cost estimation (gpt-6.2-sol, claude-sonnet-5-5, deepseek-v4.1-flash; default: ${DEFAULT_MODEL_ID})`, (value) => {
+  .option('-m, --model <name>', `Model for input cost estimation (gpt-6.2-sol, claude-sonnet-5-5, deepseek-flash; default: ${DEFAULT_MODEL_ID})`, (value) => {
     return validateModelName(value);
   })
   .option('-c, --copy', 'Copy the generated context directly to the system clipboard')
@@ -338,7 +338,7 @@ function formatPricingRateDetails(pricing: ModelPricing, totalTokens: number): {
     pricing.longContextCostPerMillion !== undefined &&
     totalTokens > pricing.longContextThreshold
   ) {
-    qualifiers.push(`long-context >${Math.round(pricing.longContextThreshold / 1000)}K`);
+    qualifiers.push(`approx. long-context >${Math.round(pricing.longContextThreshold / 1000)}K proxy tokens`);
   }
   if (pricing.rateLabel) {
     qualifiers.push(pricing.rateLabel);
@@ -389,8 +389,8 @@ function printDryRunResult(result: DryRunResult, maxFileSizeMb: number, maxTotal
     }
   }
 
-  console.log(chalk.gray(`\nℹ️  Token counts are computed under ${TOKENIZER_ENCODING} for the full exported artifact.`));
-  console.log(chalk.gray(`    Cost estimates cover context input only; actual API bills include chat history, system prompts, output tokens, and caching.`));
+  console.log(chalk.gray(`\nℹ️  Token counts are computed under ${TOKENIZER_ENCODING} for the exported context packet only.`));
+  console.log(chalk.gray(`    Cost estimates are approximate proxies for context input only (excluding system prompts, chat history, output tokens, and caching); actual provider billing tiers and long-context thresholds may differ.`));
   console.log(chalk.gray('\nRun without --dry-run to generate the full output.'));
 }
 
