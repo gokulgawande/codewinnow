@@ -1,7 +1,7 @@
 {
   "name": "codewinnow",
   "version": "0.1.0",
-  "description": "Deterministic, token-aware context selection and codebase packing CLI for AI coding agents.",
+  "description": "Local-first CLI for deterministic codebase context packs, fail-closed token budgets, and per-file SHA-256 audit manifests for AI coding agents.",
   "main": "dist/index.mjs",
   "types": "dist/index.d.mts",
   "bin": {
@@ -19,15 +19,19 @@
     "test:watch": "vitest"
   },
   "keywords": [
-    "cli",
-    "context",
-    "llm",
+    "ai-coding-agents",
+    "context-engineering",
+    "code-context",
     "codebase",
-    "markdown",
-    "tokenizer",
-    "ai",
+    "llm",
+    "token-budget",
+    "token-counting",
+    "sha256",
+    "audit-manifest",
     "developer-tools",
-    "context-selection"
+    "cli",
+    "typescript",
+    "open-source"
   ],
   "repository": {
     "type": "git",
