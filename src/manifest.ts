@@ -1,6 +1,6 @@
 import * as crypto from 'crypto';
 import { DryRunResult, ManifestSelectionMetadata, ProcessResult, SkippedFile } from './types.js';
-import { TOKENIZER_ENCODING, getModelPricing } from './tokenizer.js';
+import { TOKENIZER_ENCODING, getEffectiveInputCostPerMillion, getModelPricing } from './tokenizer.js';
 import { generateOutput } from './processor.js';
 
 export interface ManifestSchema {
@@ -149,12 +149,12 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
       available: result.pricingAvailable && pricing !== null,
       modelId: pricing ? pricing.id : null,
       modelName: pricing ? pricing.name : null,
-      inputCostPerMillion: pricing ? pricing.costPerMillion : null,
+      inputCostPerMillion: pricing ? getEffectiveInputCostPerMillion(result.totalTokens, result.modelId) : null,
       estimatedCost: result.estimatedCost,
       currency: 'USD',
       pricingVerifiedDate: pricing ? pricing.pricingVerifiedDate : null,
       pricingSource: pricing ? pricing.pricingSource : null,
-      disclaimer: 'Estimate covers context input only; excludes prompt framing, chat history, output tokens, and caching.',
+      disclaimer: 'Approximate proxy input-only estimate under cl100k_base for the exported context packet; excludes system prompts, conversation history, other request framing, output tokens, caching, and variable discounts. Any long-context threshold is approximate and actual provider billing tiers may differ.',
     },
     budget: {
       maxFileSizeMb,

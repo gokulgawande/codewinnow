@@ -1,4 +1,4 @@
-import { encoding_for_model, Tiktoken } from 'tiktoken';
+import { get_encoding, Tiktoken } from 'tiktoken';
 
 let encoder: Tiktoken | null = null;
 
@@ -8,11 +8,16 @@ let encoder: Tiktoken | null = null;
 export const TOKENIZER_ENCODING = 'cl100k_base';
 
 /**
- * Get the tiktoken encoder (cl100k_base encoding for GPT-4/ChatGPT)
+ * Default supported model preset for input cost estimation.
+ */
+export const DEFAULT_MODEL_ID = 'gpt-6.2-sol';
+
+/**
+ * Get the tiktoken encoder (cl100k_base encoding)
  */
 function getEncoder(): Tiktoken {
   if (!encoder) {
-    encoder = encoding_for_model('gpt-4');
+    encoder = get_encoding(TOKENIZER_ENCODING);
   }
   return encoder;
 }
@@ -39,6 +44,9 @@ export interface ModelPricing {
   provider: string;
   costPer1k: number;
   costPerMillion: number;
+  longContextThreshold?: number;
+  longContextCostPerMillion?: number;
+  rateLabel?: string;
   pricingSource: string;
   pricingVerifiedDate: string;
   isProxy: boolean;
@@ -46,82 +54,61 @@ export interface ModelPricing {
 }
 
 export const MODEL_PRICING: Record<string, ModelPricing> = {
-  'gpt-4': {
-    id: 'gpt-4',
-    name: 'GPT-4',
+  'gpt-6.2-sol': {
+    id: 'gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
     provider: 'OpenAI',
-    costPer1k: 0.01,
-    costPerMillion: 10.0,
+    costPer1k: 0.002,
+    costPerMillion: 2.0,
+    longContextThreshold: 272000,
+    longContextCostPerMillion: 4.0,
     pricingSource: 'https://openai.com/api/pricing/',
-    pricingVerifiedDate: '2026-10-26',
-    isProxy: false,
-    notes: 'Native cl100k_base tokenization; input rate based on GPT-4 Turbo ($10.00 / 1M input tokens).',
-  },
-  'gpt-4o': {
-    id: 'gpt-4o',
-    name: 'GPT-4o',
-    provider: 'OpenAI',
-    costPer1k: 0.0025,
-    costPerMillion: 2.5,
-    pricingSource: 'https://openai.com/api/pricing/',
-    pricingVerifiedDate: '2026-10-26',
+    pricingVerifiedDate: '2026-12-01',
     isProxy: true,
-    notes: 'cl100k_base proxy estimate (GPT-4o natively uses o200k_base); input rate $2.50 / 1M input tokens.',
+    notes: 'cl100k_base proxy estimate; standard input rate $2.00/1M tokens (<=272K) and $4.00/1M tokens (>272K). Threshold decision is approximate using exported context cl100k_base proxy tokens; excludes system prompts, conversation history, and request framing, so actual provider billing tier may differ.',
   },
-  'claude-3-5-sonnet': {
-    id: 'claude-3-5-sonnet',
-    name: 'Claude 3.5 Sonnet',
+  'claude-sonnet-5-5': {
+    id: 'claude-sonnet-5-5',
+    name: 'Claude Sonnet 5.5',
     provider: 'Anthropic',
-    costPer1k: 0.003,
-    costPerMillion: 3.0,
+    costPer1k: 0.002,
+    costPerMillion: 2.0,
     pricingSource: 'https://www.anthropic.com/pricing',
-    pricingVerifiedDate: '2026-10-26',
+    pricingVerifiedDate: '2026-12-01',
     isProxy: true,
-    notes: 'cl100k_base proxy estimate (Anthropic uses proprietary tokenizer); input rate $3.00 / 1M input tokens.',
+    notes: 'cl100k_base proxy estimate (Anthropic uses a proprietary tokenizer); flat standard input rate $2.00/1M tokens across the 1M context window. Input-only estimate; excludes system prompts, conversation history, prompt caching, batch discounts, and output tokens.',
   },
-  'claude-3-haiku': {
-    id: 'claude-3-haiku',
-    name: 'Claude 3 Haiku',
-    provider: 'Anthropic',
-    costPer1k: 0.00025,
-    costPerMillion: 0.25,
-    pricingSource: 'https://www.anthropic.com/pricing',
-    pricingVerifiedDate: '2026-10-26',
-    isProxy: true,
-    notes: 'cl100k_base proxy estimate; input rate $0.25 / 1M input tokens.',
-  },
-  'deepseek': {
-    id: 'deepseek',
-    name: 'DeepSeek-V3',
+  'deepseek-flash': {
+    id: 'deepseek-flash',
+    name: 'DeepSeek V4.1 Flash',
     provider: 'DeepSeek',
-    costPer1k: 0.00027,
-    costPerMillion: 0.27,
+    costPer1k: 0.0003,
+    costPerMillion: 0.3,
+    rateLabel: 'peak cache-miss',
     pricingSource: 'https://api-docs.deepseek.com/quick_start/pricing',
-    pricingVerifiedDate: '2026-10-26',
+    pricingVerifiedDate: '2026-12-01',
     isProxy: true,
-    notes: 'cl100k_base proxy estimate; standard cache-miss input rate $0.27 / 1M input tokens.',
+    notes: 'cl100k_base proxy estimate for deepseek-flash (DeepSeek-V4.1-Flash-1017); conservative peak cache-miss input rate $0.30/1M tokens (01:00-04:00 & 06:00-10:00 UTC Mon-Fri; off-peak cache-miss is $0.15/1M; cache-hit is $0.006/1M peak / $0.003/1M off-peak). Input-only estimate; excludes output tokens.',
   },
 };
 
 const MODEL_ALIASES: Record<string, string> = {
-  'gpt4': 'gpt-4',
-  'gpt-4': 'gpt-4',
-  'gpt4o': 'gpt-4o',
-  'gpt-4o': 'gpt-4o',
-  'claude': 'claude-3-5-sonnet',
-  'claude-sonnet': 'claude-3-5-sonnet',
-  'claude-3-5-sonnet': 'claude-3-5-sonnet',
-  'claude-3.5-sonnet': 'claude-3-5-sonnet',
-  'claude 3.5 sonnet': 'claude-3-5-sonnet',
-  'sonnet': 'claude-3-5-sonnet',
-  'claude-3-haiku': 'claude-3-haiku',
-  'claude-haiku': 'claude-3-haiku',
-  'claude 3 haiku': 'claude-3-haiku',
-  'haiku': 'claude-3-haiku',
-  'deepseek': 'deepseek',
-  'deepseek-chat': 'deepseek',
-  'deepseek-v3': 'deepseek',
-  'deepseek-r1': 'deepseek',
+  'gpt-6.2-sol': 'gpt-6.2-sol',
+  'gpt6.2-sol': 'gpt-6.2-sol',
+  'gpt-6.2': 'gpt-6.2-sol',
+  'sol': 'gpt-6.2-sol',
+  'openai': 'gpt-6.2-sol',
+  'claude-sonnet-5-5': 'claude-sonnet-5-5',
+  'claude-sonnet-5.5': 'claude-sonnet-5-5',
+  'claude 5.5 sonnet': 'claude-sonnet-5-5',
+  'claude-sonnet': 'claude-sonnet-5-5',
+  'claude': 'claude-sonnet-5-5',
+  'sonnet': 'claude-sonnet-5-5',
+  'deepseek-flash': 'deepseek-flash',
+  'deepseek-v4.1-flash': 'deepseek-flash',
+  'deepseek-v4-1-flash': 'deepseek-flash',
+  'deepseek-v4.1-flash-1017': 'deepseek-flash',
+  'deepseek': 'deepseek-flash',
 };
 
 /**
@@ -145,7 +132,7 @@ export function isModelSupported(modelName: string): boolean {
  * Resolve model identifier to supported ModelPricing.
  * Returns null if the model is unknown (never silently falls back to another model).
  */
-export function getModelPricing(modelName: string = 'gpt-4'): ModelPricing | null {
+export function getModelPricing(modelName: string = DEFAULT_MODEL_ID): ModelPricing | null {
   if (!modelName) return null;
   const normalized = modelName.toLowerCase().trim();
   const canonicalId = MODEL_ALIASES[normalized] || normalized;
@@ -167,19 +154,41 @@ export function validateModelName(modelName: string): string {
 }
 
 /**
- * Estimate cost based on token count for a specified model.
- * Returns null if the model is unknown or pricing is unavailable.
- * 
- * ⚠️ Note: This estimate covers context input tokens only. Actual costs
- * will vary with system prompts, chat history, output generation,
- * prompt caching discounts, and live API pricing adjustments.
+ * Resolve the effective input cost per 1M tokens, accounting for long-context
+ * pricing thresholds where applicable.
  */
-export function estimateCost(tokens: number, model: string = 'gpt-4'): number | null {
+export function getEffectiveInputCostPerMillion(
+  tokens: number,
+  model: string = DEFAULT_MODEL_ID
+): number | null {
   const pricing = getModelPricing(model);
   if (!pricing) {
     return null;
   }
-  return (tokens / 1000) * pricing.costPer1k;
+  if (
+    pricing.longContextThreshold !== undefined &&
+    pricing.longContextCostPerMillion !== undefined &&
+    tokens > pricing.longContextThreshold
+  ) {
+    return pricing.longContextCostPerMillion;
+  }
+  return pricing.costPerMillion;
+}
+
+/**
+ * Estimate cost based on token count for a specified model.
+ * Returns null if the model is unknown or pricing is unavailable.
+ *
+ * Note: This estimate covers context input tokens only. Actual costs
+ * will vary with system prompts, chat history, output generation,
+ * prompt caching discounts, time-of-day windows, and live API pricing adjustments.
+ */
+export function estimateCost(tokens: number, model: string = DEFAULT_MODEL_ID): number | null {
+  const effectiveRatePerMillion = getEffectiveInputCostPerMillion(tokens, model);
+  if (effectiveRatePerMillion === null) {
+    return null;
+  }
+  return (tokens / 1_000_000) * effectiveRatePerMillion;
 }
 
 /**
