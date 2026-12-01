@@ -81,7 +81,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
 
     // Verify totals and cost estimations
     expect(output).toContain('Total tokens (cl100k_base):');
-    expect(output).toContain('Estimated input cost:');
+    expect(output).toContain('Estimated input cost (proxy for GPT-6.2 Sol):');
     expect(output).toContain('Token counts are computed under cl100k_base for the full exported artifact.');
   });
 
@@ -125,15 +125,15 @@ describe('CodeWinnow E2E CLI Tests', () => {
     expect(stdout).toContain('</documents>');
   });
 
-  it('should support --model for Claude 3.5 Sonnet and DeepSeek cost estimations', () => {
-    const claudeResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'claude-3-5-sonnet'], {
+  it('should support --model for Claude Sonnet 5.5 and DeepSeek-V4.1-Flash cost estimations and reject retired models', () => {
+    const claudeResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'claude-sonnet-5-5'], {
       cwd: testDir,
       encoding: 'utf-8',
     });
 
     expect(claudeResult.status).toBe(0);
-    expect(claudeResult.stdout).toContain('Claude 3.5 Sonnet');
-    expect(claudeResult.stdout).toContain('$3/1M input tokens');
+    expect(claudeResult.stdout).toContain('Claude Sonnet 5.5');
+    expect(claudeResult.stdout).toContain('$2/1M input tokens');
 
     const deepseekResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'deepseek'], {
       cwd: testDir,
@@ -141,8 +141,15 @@ describe('CodeWinnow E2E CLI Tests', () => {
     });
 
     expect(deepseekResult.status).toBe(0);
-    expect(deepseekResult.stdout).toContain('DeepSeek-V3');
-    expect(deepseekResult.stdout).toContain('$0.27/1M input tokens');
+    expect(deepseekResult.stdout).toContain('DeepSeek-V4.1-Flash');
+    expect(deepseekResult.stdout).toContain('$0.3/1M input tokens, peak cache-miss');
+
+    const retiredResult = spawnSync(process.execPath, [cliPath, '--dry-run', '--model', 'gpt-4'], {
+      cwd: testDir,
+      encoding: 'utf-8',
+    });
+    expect(retiredResult.status).not.toBe(0);
+    expect(retiredResult.stderr).toContain('Unknown model');
   });
 
   it('should respect .codewinnowrc configuration file', () => {
@@ -163,7 +170,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('XML format');
-    expect(result.stdout).toContain('DeepSeek-V3');
+    expect(result.stdout).toContain('DeepSeek-V4.1-Flash');
     expect(result.stdout).toContain('code.ts');
     expect(result.stdout).not.toContain('test.spec.ts');
 
@@ -188,7 +195,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('XML format');
-    expect(result.stdout).toContain('DeepSeek-V3');
+    expect(result.stdout).toContain('DeepSeek-V4.1-Flash');
     expect(result.stdout).toContain('code.ts');
     expect(result.stdout).not.toContain('test.spec.ts');
 
@@ -206,7 +213,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(`Output written to ${outputFile}`);
-    expect(result.stdout).toContain('Pricing rate: $10/1M input tokens (OpenAI)');
+    expect(result.stdout).toContain('Pricing rate: $2/1M input tokens (OpenAI, verified 2026-12-01)');
 
     // Verify output file exists and has content
     expect(fs.existsSync(outputPath)).toBe(true);

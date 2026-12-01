@@ -1,6 +1,6 @@
 export type OutputFormat = 'markdown' | 'xml';
 
-export type SupportedModel = 'gpt-4' | 'gpt-4o' | 'claude-3-5-sonnet' | 'claude-3-haiku' | 'deepseek';
+export type SupportedModel = 'gpt-6.2-sol' | 'claude-sonnet-5-5' | 'deepseek-v4.1-flash';
 
 export interface CliOptions {
   path: string;

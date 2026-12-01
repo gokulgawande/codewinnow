@@ -1,6 +1,6 @@
 import * as crypto from 'crypto';
 import { FileInfo, DryRunResult, ProcessResult, OutputFormat, SecuritySummary, ManifestSelectionMetadata } from './types.js';
-import { countTokens, estimateCost, getModelPricing } from './tokenizer.js';
+import { DEFAULT_MODEL_ID, countTokens, estimateCost, getModelPricing } from './tokenizer.js';
 
 /**
  * Escape XML special characters in attributes/text nodes
@@ -114,7 +114,7 @@ function buildSecuritySummary(files: FileInfo[]): SecuritySummary {
 export function processDryRun(
   files: FileInfo[], 
   format: OutputFormat = 'markdown', 
-  model: string = 'gpt-4',
+  model: string = DEFAULT_MODEL_ID,
   maxOutputTokens?: number,
   security?: SecuritySummary,
   selection?: ManifestSelectionMetadata
@@ -155,7 +155,7 @@ export function processDryRun(
 export function processFull(
   files: FileInfo[], 
   format: OutputFormat = 'markdown', 
-  model: string = 'gpt-4',
+  model: string = DEFAULT_MODEL_ID,
   maxOutputTokens?: number,
   security?: SecuritySummary,
   selection?: ManifestSelectionMetadata

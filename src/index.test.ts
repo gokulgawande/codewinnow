@@ -8,7 +8,7 @@ import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import { getFiles, readFiles, AggregateSizeExceededError } from '../src/file-utils.js';
 import { processDryRun, processFull, generateXml, generateOutput, escapeCdata, escapeXmlText } from '../src/processor.js';
-import { countTokens, estimateCost, freeEncoder, getModelPricing, validateModelName, getSupportedModelIds, TOKENIZER_ENCODING } from '../src/tokenizer.js';
+import { countTokens, estimateCost, freeEncoder, getEffectiveInputCostPerMillion, getModelPricing, validateModelName, getSupportedModelIds, TOKENIZER_ENCODING } from '../src/tokenizer.js';
 import { loadConfigFile, validateConfigObject } from '../src/config.js';
 import { copyToClipboard } from '../src/clipboard.js';
 import { isSensitivePath, scanAndRedactContent } from '../src/security.js';
@@ -635,33 +635,39 @@ describe('Memory Optimization & Single Disk Read', () => {
 });
 
 describe('Cost Estimator Clarity & Multi-Model Pricing', () => {
-  it('should calculate cost accurately based on $10 per 1M tokens ($0.01 per 1K tokens) for GPT-4', () => {
-    expect(estimateCost(0, 'gpt-4')).toBe(0);
-    expect(estimateCost(1000, 'gpt-4')).toBeCloseTo(0.01, 5);
-    expect(estimateCost(50000, 'gpt-4')).toBeCloseTo(0.50, 5);
-    expect(estimateCost(1000000, 'gpt-4')).toBeCloseTo(10.00, 5);
+  it('should calculate cost accurately for GPT-6.2 Sol ($2.00/1M short context, $4.00/1M >272K)', () => {
+    expect(estimateCost(0, 'gpt-6.2-sol')).toBe(0);
+    expect(estimateCost(1000, 'gpt-6.2-sol')).toBeCloseTo(0.002, 5);
+    expect(estimateCost(50000, 'gpt-6.2-sol')).toBeCloseTo(0.10, 5);
+    expect(estimateCost(272000, 'gpt-6.2-sol')).toBeCloseTo(0.544, 5);
+    expect(estimateCost(272001, 'gpt-6.2-sol')).toBeCloseTo((272001 / 1_000_000) * 4.0, 5);
+    expect(estimateCost(1000000, 'gpt-6.2-sol')).toBeCloseTo(4.00, 5);
+    expect(getEffectiveInputCostPerMillion(272000, 'gpt-6.2-sol')).toBe(2.0);
+    expect(getEffectiveInputCostPerMillion(272001, 'gpt-6.2-sol')).toBe(4.0);
   });
 
-  it('should calculate cost accurately for GPT-4o ($2.50 per 1M tokens)', () => {
-    expect(estimateCost(1000000, 'gpt-4o')).toBeCloseTo(2.50, 5);
-    expect(estimateCost(1000, 'gpt-4o')).toBeCloseTo(0.0025, 5);
+  it('should calculate cost accurately for Claude Sonnet 5.5 ($2.00 per 1M tokens)', () => {
+    expect(estimateCost(1000000, 'claude-sonnet-5-5')).toBeCloseTo(2.00, 5);
+    expect(estimateCost(1000000, 'claude')).toBeCloseTo(2.00, 5);
   });
 
-  it('should calculate cost accurately for Claude 3.5 Sonnet ($3.00 per 1M tokens)', () => {
-    expect(estimateCost(1000000, 'claude-3-5-sonnet')).toBeCloseTo(3.00, 5);
-    expect(estimateCost(1000000, 'claude')).toBeCloseTo(3.00, 5);
+  it('should calculate cost accurately for DeepSeek-V4.1-Flash conservative peak cache-miss ($0.30 per 1M tokens)', () => {
+    expect(estimateCost(1000000, 'deepseek')).toBeCloseTo(0.30, 5);
+    expect(estimateCost(1000000, 'deepseek-v4.1-flash')).toBeCloseTo(0.30, 5);
   });
 
-  it('should calculate cost accurately for DeepSeek ($0.27 per 1M tokens)', () => {
-    expect(estimateCost(1000000, 'deepseek')).toBeCloseTo(0.27, 5);
-    expect(estimateCost(1000000, 'deepseek-v3')).toBeCloseTo(0.27, 5);
-  });
-
-  it('should resolve model pricing and return null for unknown models', () => {
-    const unknown = getModelPricing('some-future-model');
-    expect(unknown).toBeNull();
-    const claude = getModelPricing('claude-3.5-sonnet');
-    expect(claude?.id).toBe('claude-3-5-sonnet');
+  it('should resolve current model pricing and reject retired or unknown models', () => {
+    expect(getModelPricing('some-future-model')).toBeNull();
+    expect(getModelPricing('gpt-4')).toBeNull();
+    expect(getModelPricing('gpt-4o')).toBeNull();
+    expect(getModelPricing('claude-3-5-sonnet')).toBeNull();
+    expect(getModelPricing('claude-3-haiku')).toBeNull();
+    expect(getModelPricing('deepseek-v3')).toBeNull();
+    expect(() => validateModelName('gpt-4')).toThrow(/Unknown model/);
+    expect(() => validateModelName('claude-3-5-sonnet')).toThrow(/Unknown model/);
+    const claude = getModelPricing('claude-sonnet-5.5');
+    expect(claude?.id).toBe('claude-sonnet-5-5');
+    expect(claude?.pricingVerifiedDate).toBe('2026-12-01');
   });
 });
 
@@ -696,7 +702,7 @@ describe('XML Output Formatting', () => {
   it('should calculate accurate tokens and cost in processFull for XML format', () => {
     const files = [{ path: 'test.ts', content: 'export const x = 1;', tokens: 0 }];
 
-    const result = processFull(files, 'xml', 'claude-3-5-sonnet');
+    const result = processFull(files, 'xml', 'claude-sonnet-5-5');
     expect(result.format).toBe('xml');
     expect(result.output).toContain('<documents>');
     expect(result.totalTokens).toBeGreaterThan(0);
@@ -726,7 +732,7 @@ describe('Config File Loader (.codewinnowrc and aliases)', () => {
     fs.writeFileSync(rcPath, JSON.stringify({
       ignore: ['docs/*', '*.test.ts'],
       format: 'xml',
-      model: 'claude-3-5-sonnet',
+      model: 'claude-sonnet-5-5',
       maxFileSize: 5,
     }));
 
@@ -734,7 +740,7 @@ describe('Config File Loader (.codewinnowrc and aliases)', () => {
     expect(config).toBeDefined();
     expect(config?.ignore).toEqual(['docs/*', '*.test.ts']);
     expect(config?.format).toBe('xml');
-    expect(config?.model).toBe('claude-3-5-sonnet');
+    expect(config?.model).toBe('claude-sonnet-5-5');
     expect(config?.maxFileSize).toBe(5);
 
     fs.unlinkSync(rcPath);
@@ -790,14 +796,14 @@ describe('Config File Loader (.codewinnowrc and aliases)', () => {
     fs.writeFileSync(legacyPath, JSON.stringify({
       ignore: ['legacy-ignore/**'],
       format: 'xml',
-      model: 'gpt-4o',
+      model: 'gpt-6.2-sol',
     }));
 
     const config = loadConfigFile(cfgTestDir);
     expect(config).toBeDefined();
     expect(config?.ignore).toEqual(['legacy-ignore/**']);
     expect(config?.format).toBe('xml');
-    expect(config?.model).toBe('gpt-4o');
+    expect(config?.model).toBe('gpt-6.2-sol');
 
     fs.unlinkSync(legacyPath);
   });
@@ -1036,10 +1042,10 @@ describe('Workstream C & D: Resource Limits & Token Accounting', () => {
     const files = [{ path: 'test.ts', content: 'export const x = 1;', tokens: 5, bytes: 20, sha256: 'abc' }];
     
     // Output is ~46 tokens
-    const dryRunUnder = processDryRun(files, 'markdown', 'gpt-4', 100);
+    const dryRunUnder = processDryRun(files, 'markdown', 'gpt-6.2-sol', 100);
     expect(dryRunUnder.budgetSatisfied).toBe(true);
 
-    const dryRunOver = processDryRun(files, 'markdown', 'gpt-4', 10);
+    const dryRunOver = processDryRun(files, 'markdown', 'gpt-6.2-sol', 10);
     expect(dryRunOver.budgetSatisfied).toBe(false);
   });
 });
@@ -1047,7 +1053,7 @@ describe('Workstream C & D: Resource Limits & Token Accounting', () => {
 describe('Workstream E: Structured JSON Manifest Report', () => {
   it('should generate a compliant, deterministic manifest schema', () => {
     const files = [{ path: 'src/app.ts', content: 'console.log("hello");', tokens: 10, bytes: 21, sha256: 'sha123' }];
-    const dryRun = processDryRun(files, 'markdown', 'gpt-4', 1000);
+    const dryRun = processDryRun(files, 'markdown', 'gpt-6.2-sol', 1000);
 
     const manifest = buildManifest({
       result: dryRun,
@@ -1145,7 +1151,7 @@ describe('Phase 2 & 7: Manifest JSON Schema Validation & SHA-256 Digest Integrit
     const file2 = { path: 'src/config.ts', content: 'export const port = 3000;\n', tokens: 9, bytes: 26, sha256: crypto.createHash('sha256').update('export const port = 3000;\n').digest('hex') };
     const files = [file1, file2];
 
-    const result = processFull(files, 'markdown', 'gpt-4', 500);
+    const result = processFull(files, 'markdown', 'gpt-6.2-sol', 500);
     const manifest = buildManifest({
       result,
       targetDir: '.',
@@ -1172,8 +1178,8 @@ describe('Phase 2 & 7: Manifest JSON Schema Validation & SHA-256 Digest Integrit
       schemaVersion: '1.0.0',
       tool: { name: 'codewinnow', version: '0.1.0' },
       generation: { format: 'markdown', targetDirectory: '.', generatedAt: '2026-10-26T21:00:00.000Z' },
-      tokenAccounting: { tokenizer: 'cl100k_base', isProxy: false, totalTokens: 100, label: '100 tokens' },
-      pricing: { available: true, modelId: 'gpt-4', modelName: 'GPT-4', inputCostPerMillion: 10, estimatedCost: 0.001, currency: 'USD', pricingVerifiedDate: '2026-10-26', pricingSource: 'https://openai.com', disclaimer: 'test disclaimer' },
+      tokenAccounting: { tokenizer: 'cl100k_base', isProxy: true, totalTokens: 100, label: '100 tokens' },
+      pricing: { available: true, modelId: 'gpt-6.2-sol', modelName: 'GPT-6.2 Sol', inputCostPerMillion: 2, estimatedCost: 0.0002, currency: 'USD', pricingVerifiedDate: '2026-12-01', pricingSource: 'https://openai.com/api/pricing/', disclaimer: 'test disclaimer' },
       budget: { maxFileSizeMb: 10, maxTotalSizeMb: 50, maxOutputTokens: null, budgetSatisfied: true },
       metrics: { candidateFilesScanned: 2, includedFilesCount: 1, excludedFilesCount: 1, aggregateInputBytes: 100, outputBytes: 120, outputTokens: 100 },
       security: { redactionCount: 0, redactionsByRule: {}, redactedFiles: [], statement: 'statement' },
@@ -1220,7 +1226,7 @@ describe('Phase 2 & 7: Manifest JSON Schema Validation & SHA-256 Digest Integrit
       sha256: expectedFileSha256,
     };
 
-    const processResult = processFull([file], 'markdown', 'gpt-4');
+    const processResult = processFull([file], 'markdown', 'gpt-6.2-sol');
     const expectedArtifactSha256 = crypto.createHash('sha256').update(processResult.output, 'utf-8').digest('hex');
 
     const manifest = buildManifest({
@@ -1241,7 +1247,7 @@ describe('Phase 2 & 7: Manifest JSON Schema Validation & SHA-256 Digest Integrit
     expect(manifest.files[0].sha256).toBe(expectedFileSha256);
 
     // Verify dry-run manifest hashes the predicted artifact, not empty string
-    const dryRunResult = processDryRun([file], 'markdown', 'gpt-4');
+    const dryRunResult = processDryRun([file], 'markdown', 'gpt-6.2-sol');
     const dryRunManifest = buildManifest({
       result: dryRunResult,
       targetDir: '.',
@@ -1257,10 +1263,10 @@ describe('Phase 2 & 7: Manifest JSON Schema Validation & SHA-256 Digest Integrit
   it('should verify determinism: identical files produce identical artifact and manifest fields (except generatedAt)', () => {
     const file = { path: 'test.ts', content: 'export const x = 1;\n', tokens: 6, bytes: 20, sha256: crypto.createHash('sha256').update('export const x = 1;\n').digest('hex') };
 
-    const run1Result = processFull([file], 'markdown', 'gpt-4');
+    const run1Result = processFull([file], 'markdown', 'gpt-6.2-sol');
     const run1Manifest = buildManifest({ result: run1Result, targetDir: '.', skippedFiles: [{ path: '.env', reason: 'sensitive-file' }], maxFileSizeMb: 10, maxTotalSizeMb: 50, rawOutput: run1Result.output });
 
-    const run2Result = processFull([file], 'markdown', 'gpt-4');
+    const run2Result = processFull([file], 'markdown', 'gpt-6.2-sol');
     const run2Manifest = buildManifest({ result: run2Result, targetDir: '.', skippedFiles: [{ path: '.env', reason: 'sensitive-file' }], maxFileSizeMb: 10, maxTotalSizeMb: 50, rawOutput: run2Result.output });
 
     expect(run1Result.output).toBe(run2Result.output);
@@ -1387,28 +1393,28 @@ describe('Phase 4: Robust Credential Redaction & Security Exclusions', () => {
 
 
 describe('Phase 6: Resource Limits, Tokenizer Accounting & Safeguards', () => {
-  it('should clearly distinguish native cl100k_base tokenizer from proxy models', () => {
-    const gpt4Pricing = getModelPricing('gpt-4');
-    expect(gpt4Pricing?.isProxy).toBe(false);
-    expect(gpt4Pricing?.name).toBe('GPT-4');
+  it('should clearly mark cl100k_base proxy estimates across all current model presets', () => {
+    const solPricing = getModelPricing('gpt-6.2-sol');
+    expect(solPricing?.isProxy).toBe(true);
+    expect(solPricing?.name).toBe('GPT-6.2 Sol');
 
-    const claudePricing = getModelPricing('claude-3-5-sonnet');
+    const claudePricing = getModelPricing('claude-sonnet-5-5');
     expect(claudePricing?.isProxy).toBe(true);
-    expect(claudePricing?.name).toBe('Claude 3.5 Sonnet');
+    expect(claudePricing?.name).toBe('Claude Sonnet 5.5');
 
     const deepseekPricing = getModelPricing('deepseek');
     expect(deepseekPricing?.isProxy).toBe(true);
-    expect(deepseekPricing?.name).toBe('DeepSeek-V3');
+    expect(deepseekPricing?.name).toBe('DeepSeek-V4.1-Flash');
   });
 
   it('should accurately detect token budget boundary conditions', () => {
     const file = { path: 'a.ts', content: 'export const x = 1;', tokens: 5, bytes: 19, sha256: 'a1' };
 
     // Output is ~17 tokens
-    const dryRun1 = processDryRun([file], 'markdown', 'gpt-4', 10);
+    const dryRun1 = processDryRun([file], 'markdown', 'gpt-6.2-sol', 10);
     expect(dryRun1.budgetSatisfied).toBe(false);
 
-    const dryRun2 = processDryRun([file], 'markdown', 'gpt-4', 100);
+    const dryRun2 = processDryRun([file], 'markdown', 'gpt-6.2-sol', 100);
     expect(dryRun2.budgetSatisfied).toBe(true);
   });
 });

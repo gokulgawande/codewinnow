@@ -9,7 +9,7 @@ import ora from 'ora';
 import { CliOptions, DryRunResult, ManifestSelectionMetadata, OutputFormat, SecuritySummary, SkippedFile } from './types.js';
 import { AggregateSizeExceededError, getFiles, readFiles } from './file-utils.js';
 import { processDryRun, processFull } from './processor.js';
-import { freeEncoder, getModelPricing, validateModelName, TOKENIZER_ENCODING } from './tokenizer.js';
+import { DEFAULT_MODEL_ID, ModelPricing, freeEncoder, getEffectiveInputCostPerMillion, getModelPricing, validateModelName, TOKENIZER_ENCODING } from './tokenizer.js';
 import { loadConfigFile } from './config.js';
 import { copyToClipboard } from './clipboard.js';
 import { buildManifest } from './manifest.js';
@@ -31,7 +31,7 @@ program
     }
     return normalized as OutputFormat;
   })
-  .option('-m, --model <name>', 'Model for cost estimation (gpt-4, gpt-4o, claude-3-5-sonnet, deepseek; default: gpt-4)', (value) => {
+  .option('-m, --model <name>', `Model for input cost estimation (gpt-6.2-sol, claude-sonnet-5-5, deepseek-v4.1-flash; default: ${DEFAULT_MODEL_ID})`, (value) => {
     return validateModelName(value);
   })
   .option('-c, --copy', 'Copy the generated context directly to the system clipboard')
@@ -100,8 +100,8 @@ async function main(): Promise<void> {
   // Resolve active output format (CLI flag > config file > 'markdown')
   const format: OutputFormat = options.format || configFile?.format || 'markdown';
 
-  // Resolve active model (CLI flag > config file > 'gpt-4')
-  const rawModel = options.model || configFile?.model || 'gpt-4';
+  // Resolve active model (CLI flag > config file > DEFAULT_MODEL_ID)
+  const rawModel = options.model || configFile?.model || DEFAULT_MODEL_ID;
   let model: string;
   try {
     model = validateModelName(rawModel);
@@ -263,9 +263,10 @@ async function main(): Promise<void> {
       console.log(chalk.gray(`  Tokens:       ${result.totalTokens.toLocaleString()} (${TOKENIZER_ENCODING})`));
       if (pricing) {
         const costStr = result.estimatedCost !== null ? `$${result.estimatedCost.toFixed(4)}` : 'N/A';
-        const proxyNotice = pricing.isProxy ? ` (proxy estimate for ${pricing.name})` : '';
+        const proxyNotice = pricing.isProxy ? ` (proxy input-only estimate for ${pricing.name})` : ' (input-only estimate)';
+        const { effectiveRate, qualifier } = formatPricingRateDetails(pricing, result.totalTokens);
         console.log(chalk.gray(`  Est. cost:    ${costStr}${proxyNotice}`));
-        console.log(chalk.gray(`  Pricing rate: $${pricing.costPerMillion}/1M input tokens (${pricing.provider})`));
+        console.log(chalk.gray(`  Pricing rate: $${effectiveRate}/1M input tokens${qualifier} (${pricing.provider}, verified ${pricing.pricingVerifiedDate})`));
       }
       if (result.security.totalRedactions > 0) {
         console.log(chalk.yellow(`  Security:     ${result.security.totalRedactions} secrets redacted from ${result.security.redactedFiles.length} file(s)`));
@@ -279,7 +280,9 @@ async function main(): Promise<void> {
       console.error(chalk.gray(`\nℹ️  Context generated: ${result.totalTokens.toLocaleString()} tokens (${TOKENIZER_ENCODING}).`));
       if (pricing) {
         const costStr = result.estimatedCost !== null ? `$${result.estimatedCost.toFixed(4)}` : 'N/A';
-        console.error(chalk.gray(`    Estimated cost: ${costStr} (${pricing.name} input @ $${pricing.costPerMillion}/1M tokens).`));
+        const { effectiveRate, qualifier } = formatPricingRateDetails(pricing, result.totalTokens);
+        const proxyTag = pricing.isProxy ? 'proxy ' : '';
+        console.error(chalk.gray(`    Estimated ${proxyTag}input cost: ${costStr} (${pricing.name} @ $${effectiveRate}/1M input tokens${qualifier}, verified ${pricing.pricingVerifiedDate}).`));
       }
       if (result.security.totalRedactions > 0) {
         console.error(chalk.yellow(`    Security: ${result.security.totalRedactions} secrets redacted from ${result.security.redactedFiles.length} file(s).`));
@@ -327,6 +330,23 @@ async function main(): Promise<void> {
   }
 }
 
+function formatPricingRateDetails(pricing: ModelPricing, totalTokens: number): { effectiveRate: number; qualifier: string } {
+  const effectiveRate = getEffectiveInputCostPerMillion(totalTokens, pricing.id) ?? pricing.costPerMillion;
+  const qualifiers: string[] = [];
+  if (
+    pricing.longContextThreshold !== undefined &&
+    pricing.longContextCostPerMillion !== undefined &&
+    totalTokens > pricing.longContextThreshold
+  ) {
+    qualifiers.push(`long-context >${Math.round(pricing.longContextThreshold / 1000)}K`);
+  }
+  if (pricing.rateLabel) {
+    qualifiers.push(pricing.rateLabel);
+  }
+  const qualifier = qualifiers.length > 0 ? `, ${qualifiers.join(', ')}` : '';
+  return { effectiveRate, qualifier };
+}
+
 function printDryRunResult(result: DryRunResult, maxFileSizeMb: number, maxTotalSizeMb: number): void {
   const pricing = getModelPricing(result.modelId);
   console.log(chalk.bold(`\n📊 Dry Run Summary (${result.format.toUpperCase()} format)\n`));
@@ -355,9 +375,10 @@ function printDryRunResult(result: DryRunResult, maxFileSizeMb: number, maxTotal
 
   if (pricing) {
     const costStr = result.estimatedCost !== null ? `$${result.estimatedCost.toFixed(4)}` : 'N/A';
-    const proxyLabel = pricing.isProxy ? ` (proxy estimate for ${pricing.name})` : '';
+    const proxyLabel = pricing.isProxy ? ` (proxy for ${pricing.name})` : '';
+    const { effectiveRate, qualifier } = formatPricingRateDetails(pricing, result.totalTokens);
     console.log(`  ${chalk.gray(`Estimated input cost${proxyLabel}:`.padEnd(52))} ${chalk.green(costStr)}`);
-    console.log(`  ${chalk.gray('Pricing rate:'.padEnd(52))} ${chalk.gray('$' + pricing.costPerMillion + '/1M input tokens (' + pricing.provider + ', verified ' + pricing.pricingVerifiedDate + ')')}`);
+    console.log(`  ${chalk.gray('Pricing rate:'.padEnd(52))} ${chalk.gray(`$${effectiveRate}/1M input tokens${qualifier} (${pricing.provider}, verified ${pricing.pricingVerifiedDate})`)}`);
   }
 
   if (result.security.totalRedactions > 0) {
