@@ -1,0 +1,64 @@
+{
+  "name": "codewinnow",
+  "version": "0.1.0",
+  "description": "Deterministic, token-aware context selection and codebase packing CLI for AI coding agents.",
+  "main": "dist/index.mjs",
+  "types": "dist/index.d.mts",
+  "bin": {
+    "codewinnow": "dist/index.mjs"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "dev": "tsup src/index.ts --format esm --dts --watch",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "cli",
+    "context",
+    "llm",
+    "codebase",
+    "markdown",
+    "tokenizer",
+    "ai",
+    "developer-tools",
+    "context-selection"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gokulgawande/codewinnow.git"
+  },
+  "homepage": "https://github.com/gokulgawande/codewinnow#readme",
+  "bugs": {
+    "url": "https://github.com/gokulgawande/codewinnow/issues"
+  },
+  "author": "Gokul Gawande <gokulgawande.tech@gmail.com> (https://github.com/gokulgawande)",
+  "license": "MIT",
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "commander": "^12.0.0",
+    "glob": "^14.0.2",
+    "ignore": "^5.3.1",
+    "ora": "^8.0.1",
+    "tiktoken": "^1.0.13"
+  },
+  "devDependencies": {
+    "@types/glob": "^8.1.0",
+    "@types/node": "^20.12.0",
+    "@vitest/coverage-v8": "^1.6.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "tsup": "^8.0.2",
+    "typescript": "^5.4.0",
+    "vitest": "^1.5.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@9.0.0"
+}

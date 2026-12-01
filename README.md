@@ -1,0 +1,336 @@
+<div align="center">
+
+# CodeWinnow (`codewinnow`)
+
+### Know what your coding agent sees.
+
+**Deterministic codebase context. Explainable file selection. Enforced token budgets. Reproducible output.**
+
+*Give your coding agent the context it needs. Keep a record of exactly what it received.*
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+[![Node.js Version](https://img.shields.io/badge/Node.js-%3E%3D22-brightgreen?style=flat-square)](https://nodejs.org/)
+[![Release: 0.1.0 Public Preview](https://img.shields.io/badge/Release-0.1.0%20Public%20Preview-blue.svg?style=flat-square)](https://github.com/gokulgawande/codewinnow)
+
+</div>
+
+> **Public Preview (`0.1.0`):** CodeWinnow `0.1.0` is an early public preview, not a `1.0.0` release. CLI flags, manifest fields, and selection heuristics may evolve before `1.0.0`. Task-aware selection (`--task`) is **experimental** until independent held-out benchmark evaluation is completed.
+
+---
+
+## 1. The Problem
+
+Preparing repository context for AI coding workflows (Claude, GPT-4o, DeepSeek, or local coding agents) is often ad-hoc and hard to audit:
+
+* **Context window surprises:** Guessing context size leads to truncated prompts, failed requests, or unexpected token spend.
+* **Accidental secret exposure:** Copying directories manually risks including `.env` files, private keys, or inline credentials.
+* **No audit trail:** Without a manifest, you cannot inspect or verify which exact files, byte sizes, and content hashes were sent to a model.
+* **Noisy repository trees:** Build outputs, binary assets, and lockfiles consume budget without helping the task.
+
+---
+
+## 2. What CodeWinnow Does
+
+CodeWinnow is a **local-first, deterministic CLI** that packages repository context with inspectable guarantees:
+
+1. **Deterministic output:** Given the same directory state and flags, CodeWinnow produces the same sorted file list, formatted context packet, and SHA-256 digests.
+2. **Explainable selection (`--task`, Experimental):** Ranks candidate files using deterministic lexical TF-IDF plus local relative TS/JS import-graph expansion (up to 2 hops) and prints per-file scores, matched terms, and reason codes (`--explain-selection`) to `stderr`.
+3. **Hard token-budget enforcement (`--max-output-tokens`):** Fails closed in export mode (exits with code `1` and writes no output file or clipboard content) if the final serialized output exceeds your configured token limit.
+4. **Reproducible, inspectable manifests (`--manifest`):** Emits a JSON report conforming to [`schemas/manifest-v1.json`](schemas/manifest-v1.json) recording every included file's path, byte size, token count, and SHA-256 hash, along with exclusions and redaction counts.
+5. **Local-first operation:** Runs entirely on your local filesystem with no hosted backend, telemetry, or remote indexing.
+
+---
+
+## 3. Five-Minute Quickstart
+
+Requires **Node.js 22 or newer** (`>=22`).
+
+```bash
+# Run without global installation
+npx codewinnow --help
+
+# Or install globally
+npm install -g codewinnow
+codewinnow --version
+```
+
+> **Package name note:** Install `codewinnow` only. Unrelated third-party packages on npm (such as `ctxforge` or `context-forge`) are not CodeWinnow.
+
+### Building from Source
+
+```bash
+git clone https://github.com/gokulgawande/codewinnow.git
+cd codewinnow
+pnpm install --frozen-lockfile
+pnpm run build
+node dist/index.mjs --help
+```
+
+---
+
+## 4. Practical Examples (Captured Output)
+
+All terminal outputs below were captured directly from `codewinnow@0.1.0` running against pinned public snapshots (`zod@v3.24.1` and `hono@v4.6.14`).
+
+### Example 1: Pack a Repository into a Deterministic Context Packet
+
+```bash
+codewinnow /tmp/codewinnow-audit-snapshots/zod \
+  -i "deno/**,blog/**,static/**,.github/**" \
+  -o demo1-zod-context.md
+```
+
+Captured terminal output:
+
+```text
+- Scanning files...
+✓ Output written to .../demo1-zod-context.md
+  Format:       MARKDOWN
+  Tokens:       210,867 (cl100k_base)
+  Est. cost:    $2.1087
+  Pricing rate: $10/1M input tokens (OpenAI)
+```
+
+### Example 2: Enforce a Hard Token Budget (Fail-Closed) & Generate a Manifest
+
+Preview with `--dry-run`, or enforce a hard ceiling with `--max-output-tokens`. If the serialized output exceeds the budget, export halts with exit code `1` and writes nothing:
+
+```bash
+codewinnow /tmp/codewinnow-audit-snapshots/zod \
+  -i "deno/**,blog/**,static/**,.github/**" \
+  -o demo2-blocked.md \
+  --max-output-tokens 100000
+```
+
+Captured terminal output:
+
+```text
+- Scanning files...
+
+❌ Error: Output context exceeds token budget!
+  Generated tokens: 210,867
+  Configured limit: 100,000
+  (Budget exceeded by 110,867 tokens)
+No output file was written and clipboard copy was prevented.
+```
+
+To export with an audit manifest when within budget (or without a ceiling):
+
+```bash
+codewinnow /tmp/codewinnow-audit-snapshots/zod \
+  -i "deno/**,blog/**,static/**,.github/**" \
+  -o demo2-zod-context.md \
+  --manifest demo2-zod-manifest.json
+```
+
+### Example 3: Experimental Task-Aware Selection with Explainability
+
+```bash
+codewinnow /tmp/codewinnow-audit-snapshots/hono \
+  -i "benchmarks/**,perf-measures/**,runtime-tests/**,build/**,docs/**" \
+  --task "Add timing header middleware for request duration tracking" \
+  --explain-selection \
+  --manifest demo3-hono-manifest.json \
+  -o demo3-hono-context.md
+```
+
+Captured `stderr` diagnostics + `stdout` summary (`11` of `302` candidate files selected, `38,746` tokens):
+
+```text
+================================================================
+CodeWinnow Task-Aware Context Selection Explanation
+================================================================
+Task Query Hash   : 0e5c3da047db4e557c2fd98b49b971f908077d5a8a5084ae1b7a181ee9b49aed
+Candidates Scanned: 302
+Files Selected    : 11
+Context Tokens    : 38,746 tokens
+
+Selected Files and Deterministic Reasons:
+  1. src/context.ts (Score: 199.80)
+     Reasons : content-term-match, local-import-dependency
+     Terms   : header, middleware, request
+     Graph   : via src/middleware/timing/timing.ts, src/types.ts
+...
+  7. src/middleware/timing/index.ts (Score: 299.92)
+     Reasons : content-term-match, local-importer-dependency, path-term-match
+     Terms   : middleware, timing
+     Graph   : via src/middleware/timing/timing.ts
+  8. src/middleware/timing/timing.ts (Score: 475.44)
+     Reasons : content-term-match, path-term-match
+     Terms   : duration, header, middleware, request, timing
+...
+================================================================
+✓ Output written to .../demo3-hono-context.md
+  Format:       MARKDOWN
+  Tokens:       38,746 (cl100k_base)
+  Est. cost:    $0.3875
+  Pricing rate: $10/1M input tokens (OpenAI)
+  Security:     1 secrets redacted from 1 file(s)
+
+⚠️  Skipped Files:
+  Binary content detected (1):
+    bun.lockb
+✓ Manifest written to .../demo3-hono-manifest.json
+```
+
+> **Note:** `--task` is **experimental**. CodeWinnow does not guarantee downstream model task success or benchmark-validated recall across arbitrary repositories in `0.1.0`.
+
+---
+
+## 5. Manifest & Explainability Example
+
+Excerpt from `demo2-zod-manifest.json` generated by `codewinnow@0.1.0` (validated against [`schemas/manifest-v1.json`](schemas/manifest-v1.json)):
+
+```json
+{
+  "schemaVersion": "1.0.0",
+  "tool": {
+    "name": "codewinnow",
+    "version": "0.1.0"
+  },
+  "tokenAccounting": {
+    "tokenizer": "cl100k_base",
+    "isProxy": false,
+    "totalTokens": 210867,
+    "label": "210,867 tokens under cl100k_base"
+  },
+  "budget": {
+    "maxFileSizeMb": 10,
+    "maxTotalSizeMb": 50,
+    "maxOutputTokens": null,
+    "budgetSatisfied": true
+  },
+  "metrics": {
+    "candidateFilesScanned": 126,
+    "includedFilesCount": 126,
+    "excludedFilesCount": 0,
+    "aggregateInputBytes": 728560,
+    "outputBytes": 735942,
+    "outputTokens": 210867
+  },
+  "security": {
+    "redactionCount": 0,
+    "redactionsByRule": {},
+    "redactedFiles": [],
+    "statement": "Heuristic detection protects against common accidental secret disclosures; not guaranteed to catch all custom or obfuscated secrets."
+  },
+  "files": [
+    {
+      "path": "_redirects",
+      "bytes": 51,
+      "tokens": 16,
+      "sha256": "b69bfaea7371e617f1cb359a5d861cd9c9ca1f613e5408dc1a44c5b6744352c9"
+    },
+    {
+      "path": ".dependency-cruiser.js",
+      "bytes": 12892,
+      "tokens": 3014,
+      "sha256": "2a9b151d56b718e79fc60b4efd8bc1373b442e7ab396a4b8deaa60ff34485621"
+    },
+    {
+      "path": ".devcontainer/devcontainer.json",
+      "bytes": 906,
+      "tokens": 225,
+      "sha256": "502304050e7d1e07610add92d8b6cb09912196c031af2e36e47e4b6f46f5979a"
+    }
+  ],
+  "artifact": {
+    "sha256": "907a10c2633f194610dda0344c9e3bd808c7b210ee074db2d6f72ccd362a22b6"
+  }
+}
+```
+
+Manifests record relative paths, byte counts, `cl100k_base` token counts, SHA-256 digests, exclusion reasons, and redaction rule counts. Raw file contents and redacted secret values are never written to the manifest.
+
+---
+
+## 6. Why CodeWinnow / Comparison with Alternatives
+
+Several strong open-source tools exist for packing repositories for LLMs. The comparison below is **as of 2026-12-01** based on official documentation for [Repomix](https://repomix.com/guide/), [Gitingest](https://github.com/coderamp-labs/gitingest), and [Code2Prompt](https://code2prompt.dev/docs/):
+
+| Capability | **CodeWinnow (`0.1.0` Preview)** | **[Repomix](https://repomix.com/guide/)** | **[Gitingest](https://github.com/coderamp-labs/gitingest)** | **[Code2Prompt](https://code2prompt.dev/docs/)** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Runtime / Install** | Node.js (`>=22`), `npx codewinnow` | Node.js, `npx repomix` | Python (`pip` / `pipx`) & web service | Rust CLI, Python SDK, MCP server |
+| **Primary Scope** | Local-first deterministic packing & audit manifests | Local & remote GitHub repo packing, Tree-sitter `--compress`, MCP | Local & remote GitHub URLs into `digest.txt` | Fast Rust ingestion, Handlebars templates, Git diffs/logs |
+| **Token Budgets & Overflow Semantics** | **Fail-closed `--max-output-tokens`:** exits `1` and **refuses to write** the output file or copy to clipboard | **`--token-budget` (`output.tokenBudget`):** exits non-zero when exceeded, **while still generating the output file**; also supports `--split-output` | Summary token estimate | `--tokens` reporting (`tiktoken`) |
+| **Structured Output / Manifest** | **JSON manifest (`--manifest`)** conforming to `schemas/manifest-v1.json` with per-file SHA-256, tokens, exclusions, redactions | XML/Markdown/JSON output & `--token-count-tree` | Text summary header | JSON output (`--json`) |
+| **Task-Aware Selection** | **Experimental `--task`** with deterministic scores & `--explain-selection` reason codes | Glob `--include` / `--ignore` | `--include-pattern` / `--exclude-pattern` | Glob `--include` / `--exclude` |
+| **File Filtering & Ignore Rules** | Directory-scoped `.gitignore`, default noise patterns, `--ignore` globs | `.gitignore`, `.ignore`, `.repomixignore`, default patterns, `--include`/`--ignore` | `.gitignore`, `.gitingestignore`, `--include-pattern`/`--exclude-pattern` | `.gitignore`, `--include`/`--exclude` globs |
+| **Mandatory Sensitive-Path Exclusions** | Always-on sensitive-path blocklist (`.env`, keys, `.aws`, `.kube`, `.npmrc`), active even with `--no-gitignore` | Relies on default/ignore patterns + Secretlint scanning | Relies on `.gitignore` / exclude patterns | Relies on `.gitignore` / exclude patterns |
+| **Content-Level Secret Detection** | Best-effort in-memory regex redaction (non-destructive) | Secretlint scanning (enabled by default; `--no-security-check` to disable) | Not built-in | Not built-in |
+
+CodeWinnow is not the only tool with token counting, budgets, JSON output, or security checks. Its specific focus in `0.1.0` is **fail-closed export budgets (no oversized file written), schema-validated per-file SHA-256 audit manifests, deterministic local-first output, and explainable experimental selection (`--task`)** rather than remote repository cloning, Tree-sitter compression, or custom Handlebars templating.
+
+---
+
+## 7. Security Model & Limitations
+
+CodeWinnow applies three layers of defensive local controls:
+
+1. **Mandatory sensitive-path exclusions (always active, even with `--no-gitignore`):**
+   * `.env`, `.env.*`, `*.env`
+   * `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.pkcs8`, `*.crt`, `*.cer`, `*.der`, `*.ppk`, `*.ovpn`
+   * `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`
+   * `.aws/credentials`, `.aws/config`, `.docker/config.json`, `.kube/config`, `.netrc`, `.npmrc`
+2. **Best-effort in-memory content redaction:**
+   * Replaces recognizable high-confidence secret patterns (private key blocks, AWS Access Key IDs, GitHub tokens, Slack tokens, Google API keys, OpenAI/Anthropic keys) with markers such as `[REDACTED SECRET: aws-access-key-id]`.
+   * **Source files on disk are never modified.**
+3. **Filesystem safety:**
+   * Ignores symlinks resolving outside the repository root (`symlink-outside-root`) and rejects circular symlinks.
+   * Automatically excludes `--output` and `--manifest` destination paths from scanning.
+
+**Important Limitations:**
+* **Secret detection is best-effort.** Regex heuristics cannot detect every custom credential, high-entropy token, encrypted secret, or sensitive business logic. Always inspect generated artifacts before sharing proprietary code.
+* **Token counts use `cl100k_base`.** Counts cover the full formatted output and are native for `cl100k_base` models (`gpt-4`), but serve as **proxy estimates** for models with different tokenizers (`gpt-4o`, `claude-3-5-sonnet`, `claude-3-haiku`, `deepseek`).
+* **No downstream model guarantee.** CodeWinnow prepares deterministic context packets; it does not guarantee coding-agent task success.
+
+---
+
+## 8. Supported Node.js Versions & Dependencies
+
+* **Supported Runtime:** Node.js 22 or newer (`>=22`, ESM).
+* **CodeWinnow License:** MIT — see [`LICENSE`](LICENSE).
+* **Third-Party Dependency Licenses:** Production dependencies are installed externally by npm/pnpm (not bundled into `dist/index.mjs`) under `MIT`, `BlueOak-1.0.0`, and `ISC`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the complete 29-package inventory and upstream links (including the Blue Oak Model License 1.0.0).
+
+---
+
+## 9. CLI Reference
+
+```text
+Usage: codewinnow [options] [path]
+
+Arguments:
+  path                         Directory to crawl (defaults to current directory) (default: ".")
+
+Options:
+  -V, --version                output the version number
+  -o, --output <filename>      Save output to a file instead of stdout
+  -i, --ignore <patterns>      Comma-separated glob patterns to ignore
+  -f, --format <format>        Output format: markdown or xml (default: "markdown")
+  -m, --model <name>           Model for cost estimation (gpt-4, gpt-4o, claude-3-5-sonnet, claude-3-haiku, deepseek; default: "gpt-4")
+  -c, --copy                   Copy the generated context directly to the system clipboard
+  --manifest <filename>        Write a machine-readable JSON manifest report
+  --no-gitignore               Do not respect .gitignore files (security exclusions remain active)
+  --dry-run                    Output summary without generating full output
+  --max-file-size <mb>         Maximum individual file size in MB to process (default: 10)
+  --max-total-size <mb>        Maximum aggregate input size in MB across all files (default: 50)
+  --max-output-tokens <count>  Hard upper limit for output context tokens
+  -t, --task <description>     [Experimental] Select context files relevant to an engineering task description
+  --explain-selection          Display file selection scores and reasons on stderr (requires --task)
+  -h, --help                   Display help for command
+```
+
+### Stdout Purity & Configuration Files
+* **Clean `stdout`:** When writing to `stdout`, all spinners, diagnostics, and `--explain-selection` output go to `stderr` so `codewinnow . > context.md` stays clean.
+* **Config files:** Defaults can be stored in `.codewinnowrc`, `.codewinnow.json`, or `.codewinnowrc.json` (with fallback support for legacy `.ctxforgerc`, `.ctxforge.json`, and `.ctxforgerc.json`). CLI flags always take highest precedence.
+
+---
+
+## 10. Roadmap, Preview Limitations & Contributing
+
+* **Preview limitations (`0.1.0`):**
+  * `--task` selection is experimental; local import-graph expansion currently resolves relative TypeScript and JavaScript imports only.
+  * Token estimation uses `cl100k_base` (proxy for non-`cl100k_base` models).
+  * Secret redaction is heuristic and best-effort.
+* **Near-term roadmap:** Independent human-reviewed benchmark validation of `--task` selection, additional language import resolvers, and schema-stabilized `1.0.0` CLI contracts.
+* **Contributing:** Issues and PRs are welcome at <https://github.com/gokulgawande/codewinnow>. Please run `pnpm test`, `pnpm run build`, and `npm pack --dry-run` before submitting changes, and report security issues privately per [`SECURITY.md`](SECURITY.md).

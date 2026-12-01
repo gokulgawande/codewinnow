@@ -1,0 +1,355 @@
+import { glob } from 'glob';
+import * as path from 'path';
+import * as fs from 'fs';
+import * as crypto from 'crypto';
+import { FileInfo, SecuritySummary, SkippedFile, ValidatedFile } from './types.js';
+import { HierarchicalIgnore } from './ignore-engine.js';
+import { isSensitivePath, scanAndRedactContent } from './security.js';
+
+// Default patterns to always ignore across the repository
+const DEFAULT_IGNORE_PATTERNS = [
+  '.git/**',
+  'node_modules/**',
+  'dist/**',
+  'build/**',
+  'package-lock.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  '.gitignore',
+];
+
+// Binary file extensions to quickly filter out
+const BINARY_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ico', '.svg', '.webp',
+  '.mp3', '.mp4', '.wav', '.avi', '.mov', '.mkv',
+  '.zip', '.tar', '.gz', '.rar', '.7z',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.exe', '.dll', '.so', '.dylib', '.bin',
+  '.ttf', '.woff', '.woff2', '.eot',
+  '.pyc', '.pyo', '.pyd',
+  '.class', '.jar', '.war',
+  '.o', '.obj', '.lib', '.a',
+  '.db', '.sqlite', '.sqlite3',
+  '.DS_Store', '.Thumbs.db',
+]);
+
+/**
+ * Check if a file is likely binary based on extension
+ */
+function isBinaryFile(filePath: string): boolean {
+  const ext = path.extname(filePath).toLowerCase();
+  return BINARY_EXTENSIONS.has(ext);
+}
+
+/**
+ * Check if a buffer contains binary data (inspects for null bytes in initial chunk)
+ */
+function isBinaryContent(buffer: Buffer): boolean {
+  const checkLength = Math.min(buffer.length, 8000);
+  for (let i = 0; i < checkLength; i++) {
+    if (buffer[i] === 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Check if a resolved path is within the root directory
+ * Prevents symlink traversal attacks outside the repository
+ */
+function isWithinRoot(resolvedPath: string, realRootDir: string): boolean {
+  const normalizedResolved = path.resolve(resolvedPath);
+  const normalizedRoot = path.resolve(realRootDir);
+  if (normalizedResolved === normalizedRoot) {
+    return true;
+  }
+  const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
+  return normalizedResolved.startsWith(prefix);
+}
+
+/**
+ * Custom error thrown when aggregate input size exceeds maximum allowed total size
+ */
+export class AggregateSizeExceededError extends Error {
+  public readonly currentBytes: number;
+  public readonly maxBytes: number;
+
+  constructor(currentBytes: number, maxBytes: number) {
+    const currentMb = (currentBytes / (1024 * 1024)).toFixed(2);
+    const maxMb = (maxBytes / (1024 * 1024)).toFixed(0);
+    super(`Aggregate file size (${currentMb} MB) exceeds maximum allowed total size (${maxMb} MB). Use --max-total-size <mb> to increase the limit.`);
+    this.name = 'AggregateSizeExceededError';
+    this.currentBytes = currentBytes;
+    this.maxBytes = maxBytes;
+  }
+}
+
+/**
+ * Get all files in a directory, respecting hierarchical ignore patterns and security boundaries.
+ * Reads content once into memory to prevent double-reads and TOCTOU races.
+ */
+export async function getFiles(
+  rootDir: string,
+  customIgnorePatterns: string[] = [],
+  respectGitignore: boolean = true,
+  maxFileSize: number = 10 * 1024 * 1024, // 10MB default
+  skippedFiles: SkippedFile[] = [],
+  outputFilePath?: string,
+  manifestFilePath?: string,
+  maxTotalSize: number = 50 * 1024 * 1024, // 50MB default aggregate size
+  securitySummary?: SecuritySummary
+): Promise<ValidatedFile[]> {
+  const absoluteRoot = path.resolve(rootDir);
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(absoluteRoot);
+  } catch {
+    realRoot = absoluteRoot;
+  }
+
+  // Resolve output file real path for exclusion
+  let realOutputPath: string | null = null;
+  if (outputFilePath) {
+    const absoluteOutputPath = path.resolve(outputFilePath);
+    try {
+      realOutputPath = fs.existsSync(absoluteOutputPath)
+        ? fs.realpathSync(absoluteOutputPath)
+        : absoluteOutputPath;
+    } catch {
+      realOutputPath = absoluteOutputPath;
+    }
+  }
+
+  // Resolve manifest file real path for exclusion
+  let realManifestPath: string | null = null;
+  if (manifestFilePath) {
+    const absoluteManifestPath = path.resolve(manifestFilePath);
+    try {
+      realManifestPath = fs.existsSync(absoluteManifestPath)
+        ? fs.realpathSync(absoluteManifestPath)
+        : absoluteManifestPath;
+    } catch {
+      realManifestPath = absoluteManifestPath;
+    }
+  }
+
+  // Initialize directory-aware hierarchical ignore engine
+  const ignoreEngine = new HierarchicalIgnore(
+    absoluteRoot,
+    DEFAULT_IGNORE_PATTERNS,
+    customIgnorePatterns,
+    respectGitignore
+  );
+
+  // Find candidate files using glob
+  const files = await glob('**/*', {
+    cwd: absoluteRoot,
+    nodir: true,
+    dot: true,
+    absolute: false,
+    follow: false,
+  });
+
+  const validatedFiles: ValidatedFile[] = [];
+  const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+  let cumulativeBytes = 0;
+
+  for (const file of files) {
+    const normalizedPath = file.replace(/\\/g, '/');
+
+    // 1. Mandatory Sensitive File Check (Cannot be bypassed with --no-gitignore)
+    if (isSensitivePath(file)) {
+      skippedFiles.push({ path: file, reason: 'sensitive-file' });
+      continue;
+    }
+
+    // 2. Hierarchical Ignore Check (.gitignore + custom + defaults)
+    if (ignoreEngine.isIgnored(normalizedPath)) {
+      continue;
+    }
+
+    // 3. Quick extension-based binary skip
+    if (isBinaryFile(file)) {
+      continue;
+    }
+
+    const fullPath = path.join(absoluteRoot, file);
+
+    // 4. Resolve realpath for symlink traversal & output/manifest exclusion
+    let realPath: string;
+    try {
+      realPath = fs.realpathSync(fullPath);
+      
+      // Exclude destination output file
+      if (realOutputPath && (fullPath === realOutputPath || realPath === realOutputPath)) {
+        skippedFiles.push({ path: file, reason: 'output-file-excluded' });
+        continue;
+      }
+
+      // Exclude destination manifest file
+      if (realManifestPath && (fullPath === realManifestPath || realPath === realManifestPath)) {
+        skippedFiles.push({ path: file, reason: 'manifest-file-excluded' });
+        continue;
+      }
+
+      // Symlink escape check
+      if (!isWithinRoot(realPath, realRoot)) {
+        skippedFiles.push({ path: file, reason: 'symlink-outside-root' });
+        continue;
+      }
+
+      // 5. Per-file size limit check
+      const stats = fs.statSync(realPath);
+      if (stats.size > maxFileSize) {
+        skippedFiles.push({ path: file, reason: 'file-too-large' });
+        continue;
+      }
+
+      // 6. Aggregate input size limit check
+      if (cumulativeBytes + stats.size > maxTotalSize) {
+        throw new AggregateSizeExceededError(cumulativeBytes + stats.size, maxTotalSize);
+      }
+
+      // 7. Single atomic read into Buffer
+      const buffer = fs.readFileSync(realPath);
+
+      // Check binary null-bytes
+      if (isBinaryContent(buffer)) {
+        skippedFiles.push({ path: file, reason: 'binary-content' });
+        continue;
+      }
+
+      // 8. Strict UTF-8 validation
+      let rawText: string;
+      try {
+        rawText = utf8Decoder.decode(buffer);
+      } catch {
+        skippedFiles.push({ path: file, reason: 'utf8-decode-error' });
+        continue;
+      }
+
+      // 9. Content-level secret detection & safe in-memory redaction
+      const redactionResult = scanAndRedactContent(rawText);
+      if (redactionResult.redacted && securitySummary) {
+        securitySummary.totalRedactions += redactionResult.totalRedactions;
+        securitySummary.redactedFiles.push(file);
+        for (const [ruleId, count] of Object.entries(redactionResult.redactionsByRule)) {
+          securitySummary.redactionsByRule[ruleId] = (securitySummary.redactionsByRule[ruleId] || 0) + count;
+        }
+      }
+
+      cumulativeBytes += stats.size;
+      validatedFiles.push({
+        relativePath: file,
+        content: redactionResult.content,
+        bytes: Buffer.byteLength(redactionResult.content, 'utf-8'),
+        redacted: redactionResult.redacted,
+        redactionsByRule: redactionResult.redactionsByRule,
+      });
+    } catch (error) {
+      if (error instanceof AggregateSizeExceededError) {
+        throw error;
+      }
+      if (error instanceof Error) {
+        if ('code' in error && (error.code === 'EACCES' || error.code === 'EPERM')) {
+          skippedFiles.push({ path: file, reason: 'permission-denied' });
+        } else {
+          skippedFiles.push({ path: file, reason: 'not-found' });
+        }
+      }
+      continue;
+    }
+  }
+
+  return validatedFiles.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+}
+
+/**
+ * Converts validated files or string paths to FileInfo array
+ */
+export async function readFiles(
+  rootDir: string, 
+  files: (ValidatedFile | string)[], 
+  skippedFiles: SkippedFile[] = []
+): Promise<FileInfo[]> {
+  const results: FileInfo[] = [];
+  const absoluteRoot = path.resolve(rootDir);
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(absoluteRoot);
+  } catch {
+    realRoot = absoluteRoot;
+  }
+
+  const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+
+  for (const item of files) {
+    if (typeof item === 'object' && item !== null && 'content' in item) {
+      // Content already validated and loaded in memory with 0 duplicate disk I/O
+      const sha256 = crypto.createHash('sha256').update(item.content).digest('hex');
+      results.push({
+        path: item.relativePath,
+        content: item.content,
+        bytes: item.bytes,
+        tokens: 0,
+        sha256,
+        redacted: item.redacted,
+      });
+    } else if (typeof item === 'string') {
+      const fullPath = path.join(absoluteRoot, item);
+      try {
+        const realPath = fs.realpathSync(fullPath);
+        if (!isWithinRoot(realPath, realRoot)) {
+          skippedFiles.push({ path: item, reason: 'symlink-outside-root' });
+          continue;
+        }
+
+        const buffer = fs.readFileSync(realPath);
+        if (isBinaryContent(buffer)) {
+          skippedFiles.push({ path: item, reason: 'binary-content' });
+          continue;
+        }
+
+        let content: string;
+        try {
+          content = utf8Decoder.decode(buffer);
+        } catch {
+          skippedFiles.push({ path: item, reason: 'utf8-decode-error' });
+          continue;
+        }
+
+        const redaction = scanAndRedactContent(content);
+        const sha256 = crypto.createHash('sha256').update(redaction.content).digest('hex');
+
+        results.push({
+          path: item,
+          content: redaction.content,
+          bytes: Buffer.byteLength(redaction.content, 'utf-8'),
+          tokens: 0,
+          sha256,
+          redacted: redaction.redacted,
+        });
+      } catch (error) {
+        if (error instanceof Error && ('code' in error && (error.code === 'EACCES' || error.code === 'EPERM'))) {
+          skippedFiles.push({ path: item, reason: 'permission-denied' });
+        } else {
+          skippedFiles.push({ path: item, reason: 'not-found' });
+        }
+      }
+    }
+  }
+  return results;
+}
+
+/**
+ * Read a single file's content and create FileInfo
+ */
+export async function readFileInfo(
+  rootDir: string, 
+  file: string, 
+  skippedFiles: SkippedFile[] = []
+): Promise<FileInfo | null> {
+  const infos = await readFiles(rootDir, [file], skippedFiles);
+  return infos.length > 0 ? infos[0] : null;
+}
