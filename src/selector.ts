@@ -29,7 +29,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.0.0';
+export const ALGORITHM_VERSION = '1.1.0';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -51,6 +51,12 @@ export const WEIGHT_DOC_PATH_MATCHED = 0.50;
 
 /** Score discount applied to test file candidates to prioritize production code */
 export const WEIGHT_TEST_DISCOUNT = 0.12;
+
+/** Score discount applied to relevant test files when task explicitly requests tests/regression coverage */
+export const WEIGHT_TEST_DISCOUNT_WITH_INTENT = 0.65;
+
+/** Content body weight for test files when task explicitly requests tests/regression coverage */
+export const WEIGHT_TEST_CONTENT_WITH_INTENT = 0.75;
 
 /** Score discount applied to root tooling configuration files (vitest, jest, etc.) */
 export const WEIGHT_TOOLING_CONFIG_DISCOUNT = 0.20;
@@ -84,6 +90,19 @@ export const DECAY_SECOND_HOP = 0.50;
 
 /** Dampening factor for incoming importer expansion to test files */
 export const DECAY_TEST_IMPORTER = 0.20;
+
+/** Dampening factor for incoming importer expansion to test files when task explicitly requests tests */
+export const DECAY_TEST_IMPORTER_WITH_INTENT = 0.65;
+
+/** Recognized source/config code extensions eligible for graph admission and code-level scoring */
+export const CODE_EXTENSIONS = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py',
+]);
+
+/** Meta-terms describing test intent that should not inflate unrelated test files on their own */
+export const TEST_INTENT_META_TERMS = new Set([
+  'test', 'tests', 'testing', 'regression', 'unit', 'integration', 'e2e', 'focused', 'suite', 'case', 'cases',
+]);
 
 /** Minimum absolute score required for selection */
 export const SELECTION_MIN_SCORE = 3.5;
@@ -363,11 +382,502 @@ function resolveRelativeImport(fromPath: string, specifier: string, fileSet: Set
   return null;
 }
 
+export interface PythonImportRef {
+  level: number;
+  module: string | null;
+  importedNames: string[];
+}
+
+/**
+ * Strips Python comments (# ...) and string literals (', ", ''', """, and PEP 701 f-strings)
+ * while preserving newline characters so import-like text in comments or strings
+ * never produces false dependency edges and nested f-string expressions never leak
+ * unbalanced parentheses or quotes into the import parser.
+ */
+export function stripPythonCommentsAndStrings(source: string): string {
+  const MAX_FSTRING_DEPTH = 32;
+  const VALID_PREFIXES = new Set(['r', 'u', 'b', 'f', 'fr', 'rf', 'br', 'rb']);
+  const out: string[] = [];
+  const len = source.length;
+  let i = 0;
+
+  interface StringStartMatch {
+    prefixLen: number;
+    quote: string;
+    isTriple: boolean;
+    isFString: boolean;
+  }
+
+  function matchStringStart(idx: number): StringStartMatch | null {
+    for (const prefixLen of [2, 1, 0]) {
+      if (idx + prefixLen >= len) continue;
+      if (prefixLen > 0) {
+        if (idx > 0 && /[A-Za-z0-9_]/.test(source[idx - 1])) {
+          continue;
+        }
+        const prefix = source.slice(idx, idx + prefixLen).toLowerCase();
+        if (!VALID_PREFIXES.has(prefix)) continue;
+      }
+      const qIdx = idx + prefixLen;
+      const ch = source[qIdx];
+      if (ch !== '"' && ch !== "'") continue;
+      const isTriple = source[qIdx + 1] === ch && source[qIdx + 2] === ch;
+      const isFString = prefixLen > 0 && /[fF]/.test(source.slice(idx, qIdx));
+      return { prefixLen, quote: ch, isTriple, isFString };
+    }
+    return null;
+  }
+
+  function consumePlainString(quoteChar: string, isTriple: boolean): void {
+    i += isTriple ? 3 : 1;
+    while (i < len) {
+      if (!isTriple && source[i] === '\n') {
+        return;
+      }
+      if (source[i] === '\\') {
+        if (source[i + 1] === '\r' && source[i + 2] === '\n') {
+          out.push('\n');
+          i += 3;
+        } else if (source[i + 1] === '\n') {
+          out.push('\n');
+          i += 2;
+        } else if (i + 1 < len) {
+          i += 2;
+        } else {
+          i++;
+        }
+        continue;
+      }
+      if (isTriple) {
+        if (source[i] === quoteChar && source[i + 1] === quoteChar && source[i + 2] === quoteChar) {
+          i += 3;
+          return;
+        }
+        if (source[i] === '\n') {
+          out.push('\n');
+        }
+        i++;
+      } else {
+        if (source[i] === quoteChar) {
+          i += 1;
+          return;
+        }
+        i++;
+      }
+    }
+  }
+
+  function consumeFStringExpr(
+    outerIsTriple: boolean,
+    depth: number,
+    onNewline?: (idx: number, outLen: number) => void
+  ): boolean {
+    let braceDepth = 1;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let inFormatSpec = false;
+
+    while (i < len && braceDepth > 0) {
+      if (source[i] === '\n') {
+        onNewline?.(i, out.length);
+        out.push('\n');
+        i++;
+        continue;
+      }
+      if (inFormatSpec) {
+        if (source[i] === '{') {
+          i++;
+          if (depth < MAX_FSTRING_DEPTH) {
+            if (!consumeFStringExpr(outerIsTriple, depth + 1, onNewline)) {
+              return false;
+            }
+          }
+          continue;
+        }
+        if (source[i] === '}') {
+          braceDepth--;
+          i++;
+          continue;
+        }
+        i++;
+        continue;
+      }
+
+      if (source[i] === '#') {
+        while (i < len && source[i] !== '\n') {
+          i++;
+        }
+        continue;
+      }
+
+      const nested = matchStringStart(i);
+      if (nested) {
+        i += nested.prefixLen;
+        if (nested.isFString && depth < MAX_FSTRING_DEPTH) {
+          consumeFString(nested.quote, nested.isTriple, depth + 1);
+        } else {
+          consumePlainString(nested.quote, nested.isTriple);
+        }
+        continue;
+      }
+
+      const ch = source[i];
+      if (ch === '(') {
+        parenDepth++;
+        i++;
+      } else if (ch === ')') {
+        parenDepth = Math.max(0, parenDepth - 1);
+        i++;
+      } else if (ch === '[') {
+        bracketDepth++;
+        i++;
+      } else if (ch === ']') {
+        bracketDepth = Math.max(0, bracketDepth - 1);
+        i++;
+      } else if (ch === '{') {
+        braceDepth++;
+        i++;
+      } else if (ch === '}') {
+        braceDepth--;
+        i++;
+      } else if (ch === ':' && braceDepth === 1 && parenDepth === 0 && bracketDepth === 0) {
+        inFormatSpec = true;
+        i++;
+      } else {
+        i++;
+      }
+    }
+
+    return braceDepth === 0;
+  }
+
+  function consumeFString(quoteChar: string, isTriple: boolean, depth: number): boolean {
+    if (depth > MAX_FSTRING_DEPTH) {
+      consumePlainString(quoteChar, isTriple);
+      return true;
+    }
+
+    let firstNewlineIdx = -1;
+    let outLenAtFirstNewline = 0;
+    const recordNewline = (idx: number, outLen: number): void => {
+      if (!isTriple && firstNewlineIdx === -1) {
+        firstNewlineIdx = idx;
+        outLenAtFirstNewline = outLen;
+      }
+    };
+
+    i += isTriple ? 3 : 1;
+    while (i < len) {
+      if (!isTriple && source[i] === '\n') {
+        return false;
+      }
+      if (source[i] === '\\') {
+        if (source[i + 1] === '\r' && source[i + 2] === '\n') {
+          out.push('\n');
+          i += 3;
+          continue;
+        } else if (source[i + 1] === '\n') {
+          out.push('\n');
+          i += 2;
+          continue;
+        } else if (source[i + 1] === '\\' || source[i + 1] === quoteChar) {
+          i += 2;
+          continue;
+        }
+        i++;
+        continue;
+      }
+
+      if (isTriple) {
+        if (source[i] === quoteChar && source[i + 1] === quoteChar && source[i + 2] === quoteChar) {
+          i += 3;
+          return true;
+        }
+      } else if (source[i] === quoteChar) {
+        i += 1;
+        return true;
+      }
+
+      if (source[i] === '{') {
+        if (source[i + 1] === '{') {
+          i += 2;
+          continue;
+        }
+        i++;
+        const exprClosed = consumeFStringExpr(isTriple, depth, recordNewline);
+        if (!exprClosed) {
+          if (!isTriple && firstNewlineIdx !== -1) {
+            i = firstNewlineIdx;
+            out.length = outLenAtFirstNewline;
+          }
+          return false;
+        }
+        continue;
+      }
+
+      if (source[i] === '}') {
+        if (source[i + 1] === '}') {
+          i += 2;
+          continue;
+        }
+        i++;
+        continue;
+      }
+
+      if (source[i] === '\n') {
+        out.push('\n');
+      }
+      i++;
+    }
+
+    if (!isTriple && firstNewlineIdx !== -1) {
+      i = firstNewlineIdx;
+      out.length = outLenAtFirstNewline;
+    }
+    return false;
+  }
+
+  while (i < len) {
+    const ch = source[i];
+
+    // Comment until end of line
+    if (ch === '#') {
+      while (i < len && source[i] !== '\n') {
+        i++;
+      }
+      continue;
+    }
+
+    // String literal (single, double, triple-quoted, or f-string)
+    const strMatch = matchStringStart(i);
+    if (strMatch) {
+      out.push(' ');
+      i += strMatch.prefixLen;
+      if (strMatch.isFString) {
+        consumeFString(strMatch.quote, strMatch.isTriple, 0);
+      } else {
+        consumePlainString(strMatch.quote, strMatch.isTriple);
+      }
+      out.push(' ');
+      continue;
+    }
+
+    out.push(ch);
+    i++;
+  }
+
+  return out.join('');
+}
+
+/**
+ * Parses static Python `import` and `from ... import ...` statements without
+ * executing repository code. Dynamic imports (`__import__`, `importlib.import_module`)
+ * and `__future__` imports are ignored.
+ */
+export function parsePythonImports(source: string): PythonImportRef[] {
+  const stripped = stripPythonCommentsAndStrings(source).replace(/\\\r?\n/g, ' ');
+
+  // Group into logical lines, joining lines while inside parentheses (...)
+  const logicalLines: string[] = [];
+  let current = '';
+  let parenDepth = 0;
+
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i];
+    if (ch === '(') {
+      parenDepth++;
+      current += ' ';
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      current += ' ';
+    } else if (ch === '\r') {
+      continue;
+    } else if (ch === '\n') {
+      if (parenDepth > 0) {
+        current += ' ';
+      } else {
+        logicalLines.push(current);
+        current = '';
+      }
+    } else if (ch === ';' && parenDepth === 0) {
+      logicalLines.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim().length > 0) {
+    logicalLines.push(current);
+  }
+
+  const refs: PythonImportRef[] = [];
+  const dottedIdentRe = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/;
+  const identRe = /^[A-Za-z_]\w*$/;
+
+  for (const rawLine of logicalLines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // 1. `from <dots><module?> import <names>`
+    const fromMatch = line.match(/^from\s+(\.+)([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)?\s+import\s+(.+)$/)
+      || line.match(/^from\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s+import\s+(.+)$/);
+
+    if (fromMatch) {
+      let level = 0;
+      let modName: string | null = null;
+      let targetsRaw = '';
+
+      if (fromMatch.length === 4) {
+        level = fromMatch[1].length;
+        modName = fromMatch[2] || null;
+        targetsRaw = fromMatch[3];
+      } else {
+        modName = fromMatch[1];
+        targetsRaw = fromMatch[2];
+      }
+
+      if (modName === '__future__') {
+        continue;
+      }
+
+      const importedNames: string[] = [];
+      for (const part of targetsRaw.split(',')) {
+        const cleaned = part.trim().replace(/\s+as\s+[A-Za-z_]\w*$/, '').trim();
+        if (!cleaned || cleaned === '*') continue;
+        if (identRe.test(cleaned)) {
+          importedNames.push(cleaned);
+        }
+      }
+
+      if (modName !== null || importedNames.length > 0) {
+        refs.push({ level, module: modName, importedNames });
+      }
+      continue;
+    }
+
+    // 2. `import <mod1> [as <alias1>], <mod2> ...`
+    const importMatch = line.match(/^import\s+(.+)$/);
+    if (importMatch) {
+      for (const part of importMatch[1].split(',')) {
+        const cleaned = part.trim().replace(/\s+as\s+[A-Za-z_]\w*$/, '').trim();
+        if (dottedIdentRe.test(cleaned)) {
+          refs.push({ level: 0, module: cleaned, importedNames: [] });
+        }
+      }
+    }
+  }
+
+  return refs;
+}
+
+function resolveModuleInBase(baseDir: string, dottedModule: string, fileSet: Set<string>): string | null {
+  const relPath = dottedModule.split('.').join('/');
+  const prefix = baseDir && baseDir !== '.' ? `${baseDir}/` : '';
+  const pyFile = `${prefix}${relPath}.py`;
+  if (fileSet.has(pyFile)) {
+    return pyFile;
+  }
+  const pkgInit = `${prefix}${relPath}/__init__.py`;
+  if (fileSet.has(pkgInit)) {
+    return pkgInit;
+  }
+  return null;
+}
+
+function resolvePythonImport(
+  fromPath: string,
+  ref: PythonImportRef,
+  fileSet: Set<string>,
+  pythonRoots: string[]
+): string[] {
+  const resolved = new Set<string>();
+
+  if (ref.level > 0) {
+    // Relative import: level 1 = current directory, level 2 = parent directory, etc.
+    const fromDir = path.posix.dirname(fromPath);
+    const segments = fromDir === '.' ? [] : fromDir.split('/');
+    const upCount = ref.level - 1;
+    if (upCount > segments.length) {
+      return [];
+    }
+    const targetBase = segments.slice(0, segments.length - upCount).join('/');
+
+    if (ref.module) {
+      const baseTarget = resolveModuleInBase(targetBase, ref.module, fileSet);
+      if (baseTarget && baseTarget !== fromPath) {
+        resolved.add(baseTarget);
+      }
+      for (const name of ref.importedNames) {
+        const subTarget = resolveModuleInBase(targetBase, `${ref.module}.${name}`, fileSet);
+        if (subTarget && subTarget !== fromPath) {
+          resolved.add(subTarget);
+        }
+      }
+    } else {
+      let hasUnresolvedName = false;
+      for (const name of ref.importedNames) {
+        const subTarget = resolveModuleInBase(targetBase, name, fileSet);
+        if (subTarget && subTarget !== fromPath) {
+          resolved.add(subTarget);
+        } else {
+          hasUnresolvedName = true;
+        }
+      }
+      if (hasUnresolvedName || ref.importedNames.length === 0) {
+        const prefix = targetBase ? `${targetBase}/` : '';
+        const initFile = `${prefix}__init__.py`;
+        if (fileSet.has(initFile) && initFile !== fromPath) {
+          resolved.add(initFile);
+        }
+      }
+    }
+
+    return Array.from(resolved).sort();
+  }
+
+  // Absolute import: resolve unambiguously across detected Python roots
+  if (!ref.module) {
+    return [];
+  }
+
+  const resolveUnambiguous = (dottedModule: string): string | null => {
+    const matches = new Set<string>();
+    for (const root of pythonRoots) {
+      const hit = resolveModuleInBase(root, dottedModule, fileSet);
+      if (hit) {
+        matches.add(hit);
+      }
+    }
+    // Avoid speculative edges if multiple distinct files match the same module path
+    if (matches.size === 1) {
+      return Array.from(matches)[0];
+    }
+    return null;
+  };
+
+  const baseTarget = resolveUnambiguous(ref.module);
+  if (baseTarget && baseTarget !== fromPath) {
+    resolved.add(baseTarget);
+  }
+  for (const name of ref.importedNames) {
+    const subTarget = resolveUnambiguous(`${ref.module}.${name}`);
+    if (subTarget && subTarget !== fromPath) {
+      resolved.add(subTarget);
+    }
+  }
+
+  return Array.from(resolved).sort();
+}
+
 /**
  * Builds a local import graph for the provided validated files without executing repository code.
  */
 export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependencyGraph {
-  const fileSet = new Set(files.map(f => f.relativePath));
+  const normalizedToOriginal = new Map<string, string>();
+  for (const f of files) {
+    normalizedToOriginal.set(f.relativePath.replace(/\\/g, '/'), f.relativePath);
+  }
+  const fileSet = new Set(normalizedToOriginal.keys());
   const imports = new Map<string, Set<string>>();
   const importedBy = new Map<string, Set<string>>();
 
@@ -376,10 +886,27 @@ export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependen
     importedBy.set(f.relativePath, new Set());
   }
 
+  const hasSrcPython = [...fileSet].some(p => p.startsWith('src/') && p.endsWith('.py'));
+  const pythonRoots = hasSrcPython ? ['', 'src'] : [''];
+
   const importRegex = /(?:import\s+(?:[\w*\s{},]*\s+from\s+)?|export\s+(?:[\w*\s{},]*\s+from\s+)?|import\s*\(\s*|require\s*\(\s*)['"](\.[^'"]+)['"]/g;
 
   for (const file of files) {
-    const ext = path.extname(file.relativePath).toLowerCase();
+    const normFrom = file.relativePath.replace(/\\/g, '/');
+    const ext = path.posix.extname(normFrom).toLowerCase();
+    if (ext === '.py') {
+      const pyRefs = parsePythonImports(file.content);
+      for (const ref of pyRefs) {
+        const targets = resolvePythonImport(normFrom, ref, fileSet, pythonRoots);
+        for (const resolvedNorm of targets) {
+          const resolvedOrig = normalizedToOriginal.get(resolvedNorm) || resolvedNorm;
+          imports.get(file.relativePath)!.add(resolvedOrig);
+          importedBy.get(resolvedOrig)!.add(file.relativePath);
+        }
+      }
+      continue;
+    }
+
     if (!['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].includes(ext)) {
       continue;
     }
@@ -388,10 +915,11 @@ export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependen
     importRegex.lastIndex = 0;
     while ((match = importRegex.exec(file.content)) !== null) {
       const specifier = match[1];
-      const resolved = resolveRelativeImport(file.relativePath, specifier, fileSet);
-      if (resolved && resolved !== file.relativePath) {
-        imports.get(file.relativePath)!.add(resolved);
-        importedBy.get(resolved)!.add(file.relativePath);
+      const resolvedNorm = resolveRelativeImport(normFrom, specifier, fileSet);
+      if (resolvedNorm && resolvedNorm !== normFrom) {
+        const resolvedOrig = normalizedToOriginal.get(resolvedNorm) || resolvedNorm;
+        imports.get(file.relativePath)!.add(resolvedOrig);
+        importedBy.get(resolvedOrig)!.add(file.relativePath);
       }
     }
   }
@@ -414,32 +942,67 @@ interface ScoredCandidate {
 }
 
 /**
+ * Determines whether a relative path represents a test or spec file.
+ */
+export function isTestFile(relativePath: string): boolean {
+  const normalized = relativePath.replace(/\\/g, '/').toLowerCase();
+  return (
+    normalized.includes('.test.') ||
+    normalized.includes('.spec.') ||
+    /(?:^|\/)tests?\//.test(normalized) ||
+    /(?:^|\/)__tests__\//.test(normalized) ||
+    /(?:^|\/)(?:test_[^/]+\.py|[^/]+_test\.py)$/.test(normalized)
+  );
+}
+
+/**
+ * Detects whether a task description explicitly requests adding, updating, or fixing
+ * tests or regression coverage (as opposed to domain uses of words like "coverage" or "spec").
+ */
+export function detectTestIntent(taskDescription: string): boolean {
+  const normalized = taskDescription.toLowerCase();
+  const patterns = [
+    /\b(?:unit|integration|e2e|end-to-end|regression)\s+(?:test|tests|testing|coverage|spec|specs)\b/,
+    /\bfocused\s+(?:regression\s+coverage|test\s+coverage|tests?|specs?)\b/,
+    /\b(?:add|write|create|update|fix|expand|improve|include)\b[^.!?\n]{0,40}\b(?:tests?|testing|regression\s+coverage|test\s+coverage)\b/,
+    /\b(?:regression\s+coverage|test\s+coverage|test\s+suite|test\s+cases?)\b/,
+  ];
+  return patterns.some(re => re.test(normalized));
+}
+
+/**
  * Scores a single validated file lexically against the parsed query terms using sub-token indexing and TF-IDF weighting.
  */
 function scoreLexicalFile(
   file: ValidatedFile,
-  query: ParsedQuery,
+  scoringTerms: string[],
   fileTokens: Map<string, number>,
   df: Map<string, number>,
-  totalCandidateFiles: number
+  totalCandidateFiles: number,
+  testIntent: boolean = false
 ): {
   score: number;
   reasons: Set<SelectionReasonCode>;
   matchedTerms: Set<string>;
 } {
-  let score = 0;
+  let baseNonBodyScore = 0;
+  let bodyStandardScore = 0;
+  let bodyIntentScore = 0;
   const reasons = new Set<SelectionReasonCode>();
   const matchedTerms = new Set<string>();
 
   const isDoc = file.relativePath.endsWith('.md') || file.relativePath.endsWith('.txt');
-  const isTest = file.relativePath.includes('.test.') || file.relativePath.includes('.spec.') || file.relativePath.includes('tests/');
+  const isTest = isTestFile(file.relativePath);
   const isRootConfig = file.relativePath.startsWith('vitest.') || file.relativePath.startsWith('jest.');
 
   const pathTokens = splitIdentifier(file.relativePath);
   const baseName = path.basename(file.relativePath);
   const baseTokens = splitIdentifier(baseName);
 
-  for (const term of query.rawTerms) {
+  let anyPathMatched = false;
+  let matchedDeclaration = false;
+
+  for (const term of scoringTerms) {
     const stem = stemTerm(term);
     const termDf = df.get(term) || 1;
     const idf = Math.log(1 + totalCandidateFiles / termDf);
@@ -448,14 +1011,15 @@ function scoreLexicalFile(
 
     // Exact or stemmed match in base name
     if (baseTokens.includes(term) || (stem.length >= 3 && baseTokens.some(bt => stemTerm(bt) === stem))) {
-      score += WEIGHT_PATH_EXACT * idf;
+      baseNonBodyScore += WEIGHT_PATH_EXACT * idf;
       pathMatched = true;
     } else if (pathTokens.includes(term) || (stem.length >= 3 && pathTokens.some(pt => stemTerm(pt) === stem))) {
-      score += WEIGHT_PATH_SUBTOKEN * idf;
+      baseNonBodyScore += WEIGHT_PATH_SUBTOKEN * idf;
       pathMatched = true;
     }
 
     if (pathMatched) {
+      anyPathMatched = true;
       reasons.add('path-term-match');
       matchedTerms.add(term);
     }
@@ -467,29 +1031,48 @@ function scoreLexicalFile(
       matchedTerms.add(term);
 
       // Declaration statement match bonus
-      const declRegex = new RegExp(`(?:class|interface|type|function|const|let|var|export)\\s+[\\w]*${term}[\\w]*`, 'i');
+      const declRegex = new RegExp(`(?:class|interface|type|function|def|const|let|var|export)\\s+[\\w]*${term}[\\w]*`, 'i');
       if (declRegex.test(file.content)) {
-        score += WEIGHT_DECLARATION * idf;
+        baseNonBodyScore += WEIGHT_DECLARATION * idf;
+        matchedDeclaration = true;
       }
 
       // Sublinear scaling for repeated body occurrences
-      const bodyWeight = isDoc
-        ? (pathMatched ? WEIGHT_DOC_PATH_MATCHED : WEIGHT_DOC_MULTIPLIER)
-        : (isTest ? (pathMatched ? 0.50 : 0.10) : WEIGHT_CONTENT);
-
-      score += bodyWeight * idf * Math.min(3.0, 1.0 + Math.log(count));
+      const tfScale = idf * Math.min(3.0, 1.0 + Math.log(count));
+      if (isDoc) {
+        bodyStandardScore += (pathMatched ? WEIGHT_DOC_PATH_MATCHED : WEIGHT_DOC_MULTIPLIER) * tfScale;
+      } else if (isTest) {
+        bodyStandardScore += (pathMatched ? 0.50 : 0.10) * tfScale;
+        bodyIntentScore += WEIGHT_TEST_CONTENT_WITH_INTENT * tfScale;
+      } else {
+        bodyStandardScore += WEIGHT_CONTENT * tfScale;
+      }
     }
   }
 
+  const minMatchedForIntent = Math.min(2, scoringTerms.length);
+  const hasSubstantiveTestMatch =
+    isTest &&
+    testIntent &&
+    matchedTerms.size >= minMatchedForIntent &&
+    (matchedTerms.size >= 2 || anyPathMatched || matchedDeclaration);
+
+  let score = baseNonBodyScore + (hasSubstantiveTestMatch ? bodyIntentScore : bodyStandardScore);
+
   // Multi-term query coverage bonus
-  if (query.rawTerms.length > 0 && matchedTerms.size > 0) {
-    const coverageRatio = matchedTerms.size / query.rawTerms.length;
+  if (scoringTerms.length > 0 && matchedTerms.size > 0) {
+    const coverageRatio = matchedTerms.size / scoringTerms.length;
     score *= (1.0 + COVERAGE_MULTIPLIER * Math.pow(coverageRatio, COVERAGE_EXPONENT));
   }
 
   // Domain priors for test files and tooling configurations
   if (isTest) {
-    score *= WEIGHT_TEST_DISCOUNT;
+    if (hasSubstantiveTestMatch) {
+      score *= WEIGHT_TEST_DISCOUNT_WITH_INTENT;
+      reasons.add('test-intent-match');
+    } else {
+      score *= WEIGHT_TEST_DISCOUNT;
+    }
   }
   if (isRootConfig) {
     score *= WEIGHT_TOOLING_CONFIG_DISCOUNT;
@@ -504,14 +1087,25 @@ function scoreLexicalFile(
 function expandGraph(
   candidates: Map<string, ScoredCandidate>,
   graph: LocalDependencyGraph,
-  maxHops: number = MAX_GRAPH_HOPS
+  maxHops: number = MAX_GRAPH_HOPS,
+  testIntent: boolean = false
 ): void {
   const sortedLexical = [...candidates.values()]
     .filter(c => c.lexicalScore > 2.0)
-    .sort((a, b) => b.lexicalScore - a.lexicalScore);
+    .sort((a, b) => {
+      if (Math.abs(b.lexicalScore - a.lexicalScore) > 1e-9) {
+        return b.lexicalScore - a.lexicalScore;
+      }
+      return a.file.relativePath.localeCompare(b.file.relativePath);
+    });
 
-  const maxLexicalScore = sortedLexical.length > 0 ? sortedLexical[0].lexicalScore : 0;
-  const topSeeds = sortedLexical
+  // Prefer production files as graph seeds so test files cannot displace core
+  // production modules from MAX_SEEDS and pull in broad test-only imports.
+  const prodSeeds = sortedLexical.filter(c => !isTestFile(c.file.relativePath));
+  const seedPool = prodSeeds.length > 0 ? prodSeeds : sortedLexical;
+
+  const maxLexicalScore = seedPool.length > 0 ? seedPool[0].lexicalScore : 0;
+  const topSeeds = seedPool
     .filter(c => c.lexicalScore >= Math.max(SEED_SCORE_THRESHOLD, maxLexicalScore * SEED_RELATIVE_FRACTION))
     .slice(0, MAX_SEEDS)
     .map(c => c.file.relativePath);
@@ -520,7 +1114,8 @@ function expandGraph(
     const seed = candidates.get(seedPath);
     if (!seed || seed.lexicalScore <= 0) continue;
 
-    // 1-hop outgoing dependencies (files imported by seed)
+    // 1-hop outgoing dependencies (files imported by seed), dampened by target in-degree
+    // so shared dependency hubs (e.g. ports/types) do not overpower focused helpers.
     const directImports = graph.imports.get(seedPath) || new Set();
     const outDegree = Math.max(1, directImports.size);
     const normFactor = 1.0 / outDegree;
@@ -528,7 +1123,9 @@ function expandGraph(
     for (const depPath of directImports) {
       const dep = candidates.get(depPath);
       if (dep && depPath !== seedPath) {
-        const boost1 = seed.lexicalScore * DECAY_IMPORT_DEPENDENCY * normFactor;
+        const depInDegree = Math.max(1, graph.importedBy.get(depPath)?.size || 1);
+        const targetHubDampening = 1.0 / Math.sqrt(depInDegree);
+        const boost1 = seed.lexicalScore * DECAY_IMPORT_DEPENDENCY * normFactor * targetHubDampening;
         if (boost1 > dep.graphBoost) {
           dep.graphBoost = Math.max(dep.graphBoost, boost1);
         }
@@ -555,7 +1152,9 @@ function expandGraph(
       }
     }
 
-    // 1-hop incoming callers (files that import seed)
+    // 1-hop incoming callers (files that import seed), dampened by caller out-degree
+    // so broad CLI/router hubs importing many modules do not accumulate disproportionate
+    // incoming-caller credit over focused regression tests.
     const directImporters = graph.importedBy.get(seedPath) || new Set();
     const inDegree = Math.max(1, directImporters.size);
     const inNormFactor = 1.0 / Math.sqrt(inDegree);
@@ -563,9 +1162,11 @@ function expandGraph(
     for (const impPath of directImporters) {
       const imp = candidates.get(impPath);
       if (imp && impPath !== seedPath) {
-        const isTestImp = impPath.includes('.test.') || impPath.includes('.spec.') || impPath.includes('tests/');
-        const impWeight = isTestImp ? DECAY_TEST_IMPORTER : 1.0;
-        const boost1 = seed.lexicalScore * DECAY_IMPORTER_DEPENDENCY * inNormFactor * impWeight;
+        const isTestImp = isTestFile(impPath);
+        const impWeight = isTestImp ? (testIntent ? DECAY_TEST_IMPORTER_WITH_INTENT : DECAY_TEST_IMPORTER) : 1.0;
+        const impOutDegree = Math.max(1, graph.imports.get(impPath)?.size || 1);
+        const callerHubDampening = 1.0 / Math.sqrt(impOutDegree);
+        const boost1 = seed.lexicalScore * DECAY_IMPORTER_DEPENDENCY * inNormFactor * impWeight * callerHubDampening;
         if (boost1 > imp.graphBoost) {
           imp.graphBoost = Math.max(imp.graphBoost, boost1);
         }
@@ -580,9 +1181,11 @@ function expandGraph(
           for (const imp2Path of hop2Importers) {
             const imp2 = candidates.get(imp2Path);
             if (imp2 && imp2Path !== seedPath && imp2Path !== impPath) {
-              const isTestImp2 = imp2Path.includes('.test.') || imp2Path.includes('.spec.') || imp2Path.includes('tests/');
-              const impWeight2 = isTestImp2 ? DECAY_TEST_IMPORTER : 1.0;
-              const boost2 = boost1 * DECAY_SECOND_HOP * hop2InNorm * impWeight2;
+              const isTestImp2 = isTestFile(imp2Path);
+              const impWeight2 = isTestImp2 ? (testIntent ? DECAY_TEST_IMPORTER_WITH_INTENT : DECAY_TEST_IMPORTER) : 1.0;
+              const imp2OutDegree = Math.max(1, graph.imports.get(imp2Path)?.size || 1);
+              const callerHubDampening2 = 1.0 / Math.sqrt(imp2OutDegree);
+              const boost2 = boost1 * DECAY_SECOND_HOP * hop2InNorm * impWeight2 * callerHubDampening2;
               if (boost2 > imp2.graphBoost) {
                 imp2.graphBoost = Math.max(imp2.graphBoost, boost2);
               }
@@ -613,8 +1216,22 @@ export function selectTaskFiles(
   taskQuery: string,
   options: SelectorOptions = {}
 ): SelectionResult {
+  if (options.maxOutputTokens !== undefined) {
+    if (!Number.isInteger(options.maxOutputTokens) || options.maxOutputTokens <= 0) {
+      throw new Error('Invalid maxOutputTokens: must be a positive integer.');
+    }
+  }
+
   const query = parseTaskQuery(taskQuery);
   const taskQueryHash = hashTaskDescription(taskQuery);
+  const testIntent = detectTestIntent(taskQuery);
+
+  // When explicit test intent is detected, filter test-meta terms so generic words
+  // ("test", "regression", "focused") do not inflate unrelated test files.
+  const filteredTerms = testIntent
+    ? query.rawTerms.filter(t => !TEST_INTENT_META_TERMS.has(t) && !TEST_INTENT_META_TERMS.has(stemTerm(t)))
+    : query.rawTerms;
+  const scoringTerms = filteredTerms.length > 0 ? filteredTerms : query.rawTerms;
 
   // 1. Build local dependency graph across all validated candidates
   const graph = buildLocalDependencyGraph(files);
@@ -626,7 +1243,7 @@ export function selectTaskFiles(
   }
 
   const df = new Map<string, number>();
-  for (const t of query.rawTerms) {
+  for (const t of scoringTerms) {
     const stem = stemTerm(t);
     let count = 0;
     for (const f of files) {
@@ -642,7 +1259,7 @@ export function selectTaskFiles(
   const candidateMap = new Map<string, ScoredCandidate>();
   for (const file of files) {
     const tokens = fileTokenMaps.get(file.relativePath)!;
-    const { score, reasons, matchedTerms } = scoreLexicalFile(file, query, tokens, df, files.length);
+    const { score, reasons, matchedTerms } = scoreLexicalFile(file, scoringTerms, tokens, df, files.length, testIntent);
     candidateMap.set(file.relativePath, {
       file,
       lexicalScore: score,
@@ -655,10 +1272,15 @@ export function selectTaskFiles(
   }
 
   // 4. Expand graph from lexical seeds
-  expandGraph(candidateMap, graph, MAX_GRAPH_HOPS);
+  expandGraph(candidateMap, graph, MAX_GRAPH_HOPS, testIntent);
 
   // 5. Filter candidates meeting selection threshold and relevance criteria
-  const allScored = [...candidateMap.values()].sort((a, b) => b.totalScore - a.totalScore);
+  const allScored = [...candidateMap.values()].sort((a, b) => {
+    if (Math.abs(b.totalScore - a.totalScore) > 1e-9) {
+      return b.totalScore - a.totalScore;
+    }
+    return a.file.relativePath.localeCompare(b.file.relativePath);
+  });
   const maxScore = allScored.length > 0 ? allScored[0].totalScore : 0;
   const cutoff = Math.max(SELECTION_MIN_SCORE, maxScore * SELECTION_CUTOFF_RATIO);
 
@@ -680,7 +1302,7 @@ export function selectTaskFiles(
     // 5.3 Non-code files (documentation, text) cannot be admitted solely via graph dependency;
     // they require a path match or strong lexical relevance.
     const ext = path.extname(c.file.relativePath).toLowerCase();
-    const isCode = ['.ts', '.tsx', '.js', '.jsx', '.json'].includes(ext);
+    const isCode = CODE_EXTENSIONS.has(ext);
     if (!isCode) {
       if (c.matchedTerms.size === 0) return false;
       if (!c.reasons.has('path-term-match') && c.lexicalScore < 10.0) {
@@ -690,9 +1312,7 @@ export function selectTaskFiles(
 
     // 5.4 Test files with zero matched query terms are callers, not functional dependencies;
     // do not admit test files as pure graph dependencies without query relevance.
-    const isTest = c.file.relativePath.includes('.test.') ||
-      c.file.relativePath.includes('.spec.') ||
-      c.file.relativePath.includes('tests/');
+    const isTest = isTestFile(c.file.relativePath);
     if (isTest && c.matchedTerms.size === 0) {
       return false;
     }
@@ -711,20 +1331,22 @@ export function selectTaskFiles(
   let budgetSatisfied = true;
   let selectedTokens = 0;
 
-  if (options.maxOutputTokens !== undefined && options.maxOutputTokens > 0) {
+  if (options.maxOutputTokens !== undefined) {
     const maxBudget = options.maxOutputTokens;
 
-    // Calculate estimated token cost safely for each eligible candidate
+    // Calculate estimated token cost safely for each eligible candidate.
+    // Use sublinear sqrt(estTokens) scaling so genuinely relevant regression tests
+    // are not linearly displaced by tiny incidental files under tight budgets.
     const candidateDensities = eligibleCandidates.map(c => {
       const rawTokens = countTokens(c.file.content);
       const estTokens = (typeof rawTokens === 'number' && Number.isFinite(rawTokens) && rawTokens > 0)
         ? rawTokens
         : 1;
-      const density = c.totalScore / estTokens;
+      const density = c.totalScore / Math.sqrt(estTokens);
       return { candidate: c, estTokens, density };
     });
 
-    // Sort by utility density (score / estimatedTokens) descending with explicit stable tie-breaks:
+    // Sort by utility density (score / sqrt(estimatedTokens)) descending with explicit stable tie-breaks:
     // 1. Utility density descending
     // 2. Total score descending
     // 3. Estimated tokens ascending
@@ -790,8 +1412,8 @@ export function selectTaskFiles(
         const densityOrder = [...finalOrdered].sort((a, b) => {
           const aTok = Math.max(1, countTokens(a.file.content));
           const bTok = Math.max(1, countTokens(b.file.content));
-          const aD = a.totalScore / aTok;
-          const bD = b.totalScore / bTok;
+          const aD = a.totalScore / Math.sqrt(aTok);
+          const bD = b.totalScore / Math.sqrt(bTok);
           if (Math.abs(aD - bD) > 1e-9) return aD - bD;
           return a.totalScore - b.totalScore;
         });

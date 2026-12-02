@@ -3,6 +3,8 @@ import { DryRunResult, ManifestSelectionMetadata, ProcessResult, SkippedFile } f
 import { TOKENIZER_ENCODING, getEffectiveInputCostPerMillion, getModelPricing } from './tokenizer.js';
 import { generateOutput } from './processor.js';
 
+export const MANIFEST_SCHEMA_VERSION = '1.1.0';
+
 export interface ManifestSchema {
   $schema: string;
   schemaVersion: string;
@@ -78,6 +80,8 @@ export interface BuildManifestOptions {
   maxFileSizeMb: number;
   maxTotalSizeMb: number;
   rawOutput?: string;
+  /** Number of validated candidate files before optional task-aware selection */
+  candidateFilesCount?: number;
 }
 
 /**
@@ -127,9 +131,15 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
     ? `${result.totalTokens.toLocaleString()} tokens under ${TOKENIZER_ENCODING} (proxy estimate for ${pricing.name})`
     : `${result.totalTokens.toLocaleString()} tokens under ${TOKENIZER_ENCODING}`;
 
+  // Number of validated candidate files entering the pipeline before optional task-aware selection.
+  // Scanner-stage exclusions are tracked separately in `excludedFilesCount` / `exclusions.items`.
+  const candidateFilesScanned = result.selection
+    ? result.selection.candidateCount
+    : (options.candidateFilesCount ?? fileEntries.length);
+
   return {
     $schema: 'https://raw.githubusercontent.com/gokulgawande/codewinnow/main/schemas/manifest-v1.json',
-    schemaVersion: '1.0.0',
+    schemaVersion: MANIFEST_SCHEMA_VERSION,
     tool: {
       name: 'codewinnow',
       version: '0.1.0',
@@ -163,7 +173,7 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
       budgetSatisfied: result.budgetSatisfied,
     },
     metrics: {
-      candidateFilesScanned: fileEntries.length + sortedExclusions.length,
+      candidateFilesScanned,
       includedFilesCount: fileEntries.length,
       excludedFilesCount: sortedExclusions.length,
       aggregateInputBytes: result.aggregateInputBytes,
@@ -173,7 +183,7 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
     security: {
       redactionCount: result.security.totalRedactions,
       redactionsByRule: result.security.redactionsByRule,
-      redactedFiles: result.security.redactedFiles,
+      redactedFiles: [...result.security.redactedFiles].sort((a, b) => a.localeCompare(b)),
       statement: 'Heuristic detection protects against common accidental secret disclosures; not guaranteed to catch all custom or obfuscated secrets.',
     },
     files: fileEntries,

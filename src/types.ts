@@ -6,7 +6,8 @@ export interface CliOptions {
   path: string;
   output?: string;
   ignore?: string;
-  noGitignore: boolean;
+  gitignore?: boolean;
+  noGitignore?: boolean;
   dryRun: boolean;
   maxFileSize?: number;
   maxTotalSize?: number;
@@ -44,7 +45,7 @@ export interface ValidatedFile {
   content: string;
   bytes: number;
   redacted: boolean;
-  redactionsByRule: Record<string, number>;
+  redactionsByRule?: Record<string, number>;
 }
 
 export type SkippedFileReason = 
@@ -74,7 +75,8 @@ export type SelectionReasonCode =
   | 'path-term-match'
   | 'content-term-match'
   | 'local-import-dependency'
-  | 'local-importer-dependency';
+  | 'local-importer-dependency'
+  | 'test-intent-match';
 
 export interface FileSelectionDecision {
   path: string;

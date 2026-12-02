@@ -23,7 +23,7 @@
     },
     "schemaVersion": {
       "type": "string",
-      "enum": ["1.0.0"]
+      "enum": ["1.0.0", "1.1.0"]
     },
     "tool": {
       "type": "object",
@@ -160,15 +160,18 @@
       "properties": {
         "candidateFilesScanned": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Number of validated candidate files entering the processing pipeline before optional task-aware selection."
         },
         "includedFilesCount": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Number of files actually included in the generated context packet (equals files.length)."
         },
         "excludedFilesCount": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Number of scanner-stage exclusions recorded in exclusions.items (distinct from task-selection omissions)."
         },
         "aggregateInputBytes": {
           "type": "integer",
@@ -187,6 +190,7 @@
     },
     "security": {
       "type": "object",
+      "description": "Content-level secret redactions applied to files included in the emitted context packet.",
       "required": [
         "redactionCount",
         "redactionsByRule",
@@ -334,7 +338,8 @@
                     "path-term-match",
                     "content-term-match",
                     "local-import-dependency",
-                    "local-importer-dependency"
+                    "local-importer-dependency",
+                    "test-intent-match"
                   ]
                 }
               },

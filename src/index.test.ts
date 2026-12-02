@@ -14,6 +14,7 @@ import { copyToClipboard } from '../src/clipboard.js';
 import { isSensitivePath, scanAndRedactContent } from '../src/security.js';
 import { HierarchicalIgnore } from '../src/ignore-engine.js';
 import { buildManifest } from '../src/manifest.js';
+import { selectTaskFiles } from '../src/selector.js';
 
 describe('CodeWinnow Core Logic', () => {
   let testDir: string;
@@ -1067,7 +1068,7 @@ describe('Workstream E: Structured JSON Manifest Report', () => {
       rawOutput: 'full context output',
     });
 
-    expect(manifest.schemaVersion).toBe('1.0.0');
+    expect(manifest.schemaVersion).toBe('1.1.0');
     expect(manifest.tool.name).toBe('codewinnow');
     expect(manifest.tokenAccounting.tokenizer).toBe(TOKENIZER_ENCODING);
     expect(manifest.files.length).toBe(1);
@@ -1420,5 +1421,505 @@ describe('Phase 6: Resource Limits, Tokenizer Accounting & Safeguards', () => {
 
     const dryRun2 = processDryRun([file], 'markdown', 'gpt-6.2-sol', 100);
     expect(dryRun2.budgetSatisfied).toBe(true);
+  });
+});
+
+describe('Manifest Accounting Regression Tests (Issue 1)', () => {
+  const schemaPath = path.resolve(process.cwd(), 'schemas/manifest-v1.json');
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf-8'));
+  const ajv = new Ajv({ strict: false });
+  addFormats(ajv);
+  const validateManifest = ajv.compile(schema);
+
+  it('Test A: Task-aware manifest reports full validated candidate count distinct from scanner exclusions', () => {
+    const validatedCandidates = [
+      { relativePath: 'src/ranker.ts', content: 'export function rankCoverage(items: string[]) { return items; }', bytes: 63, redacted: false, redactionsByRule: {} },
+      { relativePath: 'src/dedup.ts', content: 'export function deduplicateReceipts() { return []; }', bytes: 52, redacted: false, redactionsByRule: {} },
+      { relativePath: 'src/unrelated-a.ts', content: 'export const alpha = 1;', bytes: 23, redacted: false, redactionsByRule: {} },
+      { relativePath: 'src/unrelated-b.ts', content: 'export const beta = 2;', bytes: 22, redacted: false, redactionsByRule: {} },
+      { relativePath: 'src/unrelated-c.ts', content: 'export const gamma = 3;', bytes: 23, redacted: false, redactionsByRule: {} },
+    ];
+    const selectionResult = selectTaskFiles(validatedCandidates, 'fix ranker coverage deduplication', {});
+    expect(selectionResult.selectedFiles.length).toBeLessThan(validatedCandidates.length);
+
+    const selectedFileInfos = selectionResult.selectedFiles.map(f => ({
+      path: f.relativePath,
+      content: f.content,
+      bytes: f.bytes,
+      tokens: 0,
+      sha256: crypto.createHash('sha256').update(f.content).digest('hex'),
+    }));
+    const result = processFull(selectedFileInfos, 'markdown', 'gpt-6.2-sol', undefined, undefined, selectionResult.metadata);
+    const skippedFiles = [
+      { path: '.env', reason: 'sensitive-file' as const },
+      { path: 'logo.png', reason: 'binary-content' as const },
+    ];
+
+    const manifest = buildManifest({
+      result,
+      targetDir: '.',
+      skippedFiles,
+      maxFileSizeMb: 10,
+      maxTotalSizeMb: 50,
+      rawOutput: result.output,
+      candidateFilesCount: validatedCandidates.length,
+    });
+
+    expect(manifest.metrics.candidateFilesScanned).toBe(5);
+    expect(manifest.metrics.includedFilesCount).toBe(selectionResult.selectedFiles.length);
+    expect(manifest.files.length).toBe(manifest.metrics.includedFilesCount);
+    expect(manifest.metrics.excludedFilesCount).toBe(2);
+    expect(manifest.exclusions.items.length).toBe(2);
+    expect(manifest.selection?.candidateCount).toBe(5);
+    expect(manifest.selection?.selectedCount).toBe(selectionResult.selectedFiles.length);
+    // Task-selection omissions are NOT counted as scanner exclusions
+    expect(manifest.metrics.candidateFilesScanned).not.toBe(
+      manifest.metrics.includedFilesCount + manifest.metrics.excludedFilesCount
+    );
+    expect(validateManifest(manifest)).toBe(true);
+  });
+
+  it('Test B: Non-task-aware manifest reports validated candidate count with no selection metadata', () => {
+    const files = [
+      { path: 'src/a.ts', content: 'export const a = 1;\n', tokens: 6, bytes: 20, sha256: crypto.createHash('sha256').update('export const a = 1;\n').digest('hex') },
+      { path: 'src/b.ts', content: 'export const b = 2;\n', tokens: 6, bytes: 20, sha256: crypto.createHash('sha256').update('export const b = 2;\n').digest('hex') },
+    ];
+    const result = processFull(files, 'markdown', 'gpt-6.2-sol');
+    const skippedFiles = [{ path: '.env', reason: 'sensitive-file' as const }];
+
+    const manifest = buildManifest({
+      result,
+      targetDir: '.',
+      skippedFiles,
+      maxFileSizeMb: 10,
+      maxTotalSizeMb: 50,
+      rawOutput: result.output,
+      candidateFilesCount: files.length,
+    });
+
+    expect(manifest.metrics.candidateFilesScanned).toBe(2);
+    expect(manifest.metrics.includedFilesCount).toBe(2);
+    expect(manifest.files.length).toBe(2);
+    expect(manifest.metrics.excludedFilesCount).toBe(1);
+    expect(manifest.exclusions.items.length).toBe(1);
+    expect(manifest.selection).toBeUndefined();
+    expect(validateManifest(manifest)).toBe(true);
+  });
+
+  it('Test C: Handles zero exclusions, all candidates selected, threshold omissions, and dry-run manifests', () => {
+    const candidates = [
+      { relativePath: 'src/auth.ts', content: 'export function verifyAuthToken() { return true; }', bytes: 48, redacted: false, redactionsByRule: {} },
+      { relativePath: 'src/session.ts', content: 'export function verifyAuthSession() { return true; }', bytes: 50, redacted: false, redactionsByRule: {} },
+    ];
+    const allSelected = selectTaskFiles(candidates, 'verify auth token session', {});
+    expect(allSelected.selectedFiles.length).toBe(2);
+
+    const dryRunAll = processDryRun(
+      allSelected.selectedFiles.map(f => ({ path: f.relativePath, content: f.content, bytes: f.bytes, tokens: 0, sha256: '' })),
+      'markdown',
+      'gpt-6.2-sol',
+      undefined,
+      undefined,
+      allSelected.metadata
+    );
+    const manifestAll = buildManifest({
+      result: dryRunAll,
+      targetDir: '.',
+      skippedFiles: [],
+      maxFileSizeMb: 10,
+      maxTotalSizeMb: 50,
+      candidateFilesCount: candidates.length,
+    });
+
+    expect(manifestAll.metrics.candidateFilesScanned).toBe(2);
+    expect(manifestAll.metrics.includedFilesCount).toBe(2);
+    expect(manifestAll.metrics.excludedFilesCount).toBe(0);
+    expect(manifestAll.exclusions.items).toEqual([]);
+    expect(manifestAll.selection?.candidateCount).toBe(2);
+    expect(manifestAll.selection?.selectedCount).toBe(2);
+    expect(validateManifest(manifestAll)).toBe(true);
+
+    // Threshold omissions in dry-run mode
+    const threeCandidates = [
+      ...candidates,
+      { relativePath: 'src/colors.ts', content: 'export const palette = ["red", "blue"];', bytes: 39, redacted: false, redactionsByRule: {} },
+    ];
+    const partialSelected = selectTaskFiles(threeCandidates, 'verify auth token', {});
+    const dryRunPartial = processDryRun(
+      partialSelected.selectedFiles.map(f => ({ path: f.relativePath, content: f.content, bytes: f.bytes, tokens: 0, sha256: '' })),
+      'markdown',
+      'gpt-6.2-sol',
+      undefined,
+      undefined,
+      partialSelected.metadata
+    );
+    const manifestPartial = buildManifest({
+      result: dryRunPartial,
+      targetDir: '.',
+      skippedFiles: [],
+      maxFileSizeMb: 10,
+      maxTotalSizeMb: 50,
+      candidateFilesCount: threeCandidates.length,
+    });
+    expect(manifestPartial.metrics.candidateFilesScanned).toBe(3);
+    expect(manifestPartial.metrics.includedFilesCount).toBe(partialSelected.selectedFiles.length);
+    expect(manifestPartial.metrics.excludedFilesCount).toBe(0);
+    expect(validateManifest(manifestPartial)).toBe(true);
+  });
+});
+
+describe('User-Defined Privacy Exclusions (Issue 3)', () => {
+  let privacyDir: string;
+
+  beforeAll(() => {
+    privacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-privacy-unit-'));
+    fs.mkdirSync(path.join(privacyDir, 'personas/test-user'), { recursive: true });
+    fs.mkdirSync(path.join(privacyDir, 'clients/example'), { recursive: true });
+    fs.mkdirSync(path.join(privacyDir, 'internal/strategy'), { recursive: true });
+    fs.mkdirSync(path.join(privacyDir, 'internal/.hidden-vault'), { recursive: true });
+    fs.mkdirSync(path.join(privacyDir, 'src'), { recursive: true });
+
+    fs.writeFileSync(path.join(privacyDir, 'personas/test-user/private-notes.md'), 'SYNTHETIC_PERSONA_SECRET_NOTE\n');
+    fs.writeFileSync(path.join(privacyDir, 'clients/example/private-contract.md'), 'SYNTHETIC_CLIENT_CONTRACT_TEXT\n');
+    fs.writeFileSync(path.join(privacyDir, 'internal/strategy/roadmap.md'), 'SYNTHETIC_INTERNAL_ROADMAP\n');
+    fs.writeFileSync(path.join(privacyDir, 'internal/.hidden-vault/notes.txt'), 'SYNTHETIC_HIDDEN_PRIVATE_NOTE\n');
+    fs.writeFileSync(path.join(privacyDir, 'src/public-code.ts'), 'export const publicValue = 42;\n');
+    fs.writeFileSync(path.join(privacyDir, '.env'), 'SYNTHETIC_ENV_KEY=not-real\n');
+    fs.writeFileSync(path.join(privacyDir, '.gitignore'), 'gitignored-only.txt\n');
+    fs.writeFileSync(path.join(privacyDir, 'gitignored-only.txt'), 'GITIGNORED_CONTENT\n');
+  });
+
+  afterAll(() => {
+    if (privacyDir && fs.existsSync(privacyDir)) {
+      fs.rmSync(privacyDir, { recursive: true, force: true });
+    }
+  });
+
+  it('excludes entire directory subtrees, nested files, hidden directories, and ./ prefixed patterns', async () => {
+    const skipped: any[] = [];
+    const files = await getFiles(
+      privacyDir,
+      ['./personas/test-user/**', 'clients/example/**', 'internal/**'],
+      true,
+      10 * 1024 * 1024,
+      skipped
+    );
+
+    const paths = files.map(f => f.relativePath);
+    expect(paths).toContain('src/public-code.ts');
+    expect(paths).not.toContain('personas/test-user/private-notes.md');
+    expect(paths).not.toContain('clients/example/private-contract.md');
+    expect(paths).not.toContain('internal/strategy/roadmap.md');
+    expect(paths).not.toContain('internal/.hidden-vault/notes.txt');
+    expect(paths).not.toContain('gitignored-only.txt');
+    expect(skipped.some(s => s.path === '.env' && s.reason === 'sensitive-file')).toBe(true);
+  });
+
+  it('keeps explicit privacy exclusions and mandatory security rules active when --no-gitignore is used', async () => {
+    const skipped: any[] = [];
+    const files = await getFiles(
+      privacyDir,
+      ['personas/test-user/**', 'clients/example/**', 'internal/**'],
+      false, // --no-gitignore
+      10 * 1024 * 1024,
+      skipped
+    );
+
+    const paths = files.map(f => f.relativePath);
+    expect(paths).toContain('src/public-code.ts');
+    expect(paths).toContain('gitignored-only.txt');
+    expect(paths).not.toContain('personas/test-user/private-notes.md');
+    expect(paths).not.toContain('clients/example/private-contract.md');
+    expect(paths).not.toContain('internal/strategy/roadmap.md');
+    expect(paths).not.toContain('internal/.hidden-vault/notes.txt');
+    expect(paths).not.toContain('.env');
+    expect(skipped.some(s => s.path === '.env' && s.reason === 'sensitive-file')).toBe(true);
+    // Source files remain untouched on disk
+    expect(fs.readFileSync(path.join(privacyDir, 'personas/test-user/private-notes.md'), 'utf-8')).toBe('SYNTHETIC_PERSONA_SECRET_NOTE\n');
+  });
+
+  it('prevents sensitive files (.env, .pem) inside user-ignored dirs from leaking into skippedFiles and avoids reading ignored files', async () => {
+    const leakDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-privacy-leak-'));
+    try {
+      fs.mkdirSync(path.join(leakDir, 'personas/test-user/nested'), { recursive: true });
+      fs.mkdirSync(path.join(leakDir, 'src'), { recursive: true });
+      const ignoredEnv = path.join(leakDir, 'personas/test-user/.env');
+      const ignoredPem = path.join(leakDir, 'personas/test-user/nested/key.pem');
+      const ignoredTxt = path.join(leakDir, 'personas/test-user/notes.md');
+      const rootEnv = path.join(leakDir, '.env');
+      fs.writeFileSync(ignoredEnv, 'IGNORED_ENV=1\n');
+      fs.writeFileSync(ignoredPem, 'IGNORED_PEM\n');
+      fs.writeFileSync(ignoredTxt, 'IGNORED_NOTES\n');
+      fs.writeFileSync(rootEnv, 'ROOT_SECRET=1\n');
+      fs.writeFileSync(path.join(leakDir, 'src/app.ts'), 'export const app = 1;\n');
+
+      // Make ignoredTxt unreadable: if getFiles attempted to stat/read it,
+      // skippedFiles would record permission-denied.
+      fs.chmodSync(ignoredTxt, 0o000);
+      const skipped: any[] = [];
+      const files = await getFiles(leakDir, ['personas/test-user/**'], false, 10 * 1024 * 1024, skipped);
+
+      expect(files.map(f => f.relativePath)).toEqual(['src/app.ts']);
+      // Ignored .env, .pem, and unreadable notes.md must NOT leak into skippedFiles
+      expect(skipped.some(s => s.path.includes('personas/test-user'))).toBe(false);
+      // Root .env outside ignored dirs remains mandatory-excluded even with --no-gitignore
+      expect(skipped).toEqual([{ path: '.env', reason: 'sensitive-file' }]);
+    } finally {
+      try { fs.chmodSync(path.join(leakDir, 'personas/test-user/notes.md'), 0o644); } catch {}
+      fs.rmSync(leakDir, { recursive: true, force: true });
+    }
+  });
+
+  it('normalizes negated ./ patterns and disables directory pruning when negations exist in HierarchicalIgnore', () => {
+    const igNeg = new HierarchicalIgnore(privacyDir, [], ['personas/test-user/*', '!./personas/test-user/public.md'], false);
+    expect(igNeg.isDirectoryGloballyIgnored('personas/test-user')).toBe(false);
+    expect(igNeg.isGloballyIgnored('personas/test-user/private-notes.md')).toBe(true);
+    expect(igNeg.isGloballyIgnored('personas/test-user/public.md')).toBe(false);
+
+    for (const pattern of ['personas/test-user', 'personas/test-user/', 'personas/test-user/**', '/personas/test-user/**']) {
+      const igPos = new HierarchicalIgnore(privacyDir, [], [pattern], false);
+      expect(igPos.isDirectoryGloballyIgnored('personas/test-user')).toBe(true);
+    }
+  });
+
+  it('loads nested .gitignore inside directories when custom negation patterns are present and prunes dir/dir//dir/**//dir/** without negations', async () => {
+    const nestedDir = path.join(os.tmpdir(), 'codewinnow-nested-ignore-' + Date.now());
+    fs.mkdirSync(path.join(nestedDir, 'dir/sub'), { recursive: true });
+    fs.mkdirSync(path.join(nestedDir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(nestedDir, 'src/app.ts'), 'export const app = 1;\n');
+    fs.writeFileSync(path.join(nestedDir, 'dir/.gitignore'), 'ignored-by-nested.txt\nsecret.txt\n');
+    fs.writeFileSync(path.join(nestedDir, 'dir/keep.txt'), 'KEEP_ME\n');
+    fs.writeFileSync(path.join(nestedDir, 'dir/secret.txt'), 'NESTED_SECRET\n');
+    fs.writeFileSync(path.join(nestedDir, 'dir/other.txt'), 'OTHER\n');
+    fs.writeFileSync(path.join(nestedDir, 'dir/sub/deep.txt'), 'DEEP\n');
+
+    try {
+      // With custom negation !dir/keep.txt and !dir/secret.txt, dir/.gitignore MUST still be loaded and block dir/secret.txt
+      const filesWithNeg = await getFiles(
+        nestedDir,
+        ['dir/*', '!dir/keep.txt', '!dir/secret.txt'],
+        true
+      );
+      expect(filesWithNeg.map(f => f.relativePath)).toEqual(['dir/keep.txt', 'src/app.ts']);
+
+      // Without negations, dir, dir/, dir/**, and /dir/** must all prune dir/ completely
+      for (const pattern of ['dir', 'dir/', 'dir/**', '/dir/**']) {
+        const filesPruned = await getFiles(nestedDir, [pattern], true);
+        expect(filesPruned.map(f => f.relativePath)).toEqual(['src/app.ts']);
+      }
+    } finally {
+      fs.rmSync(nestedDir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not skip nested .gitignore discovery when broad custom wildcards (__*, *probe*) are used', async () => {
+    const probeDir = path.join(os.tmpdir(), 'codewinnow-probe-bug-' + Date.now());
+    fs.mkdirSync(path.join(probeDir, 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(probeDir, 'pkg/.gitignore'), 'nested-secret.txt\n');
+    fs.writeFileSync(path.join(probeDir, 'pkg/nested-secret.txt'), 'SHOULD_BE_GITIGNORED\n');
+    fs.writeFileSync(path.join(probeDir, 'pkg/app.py'), 'x = 1\n');
+    fs.writeFileSync(path.join(probeDir, 'pkg/__dunder__.py'), 'y = 2\n');
+    fs.writeFileSync(path.join(probeDir, 'pkg/my_probe_file.py'), 'z = 3\n');
+
+    try {
+      const dunderFiles = await getFiles(probeDir, ['__*'], true);
+      expect(dunderFiles.map(f => f.relativePath)).toEqual(['pkg/app.py', 'pkg/my_probe_file.py']);
+
+      const probeFiles = await getFiles(probeDir, ['*probe*'], true);
+      expect(probeFiles.map(f => f.relativePath)).toEqual(['pkg/__dunder__.py', 'pkg/app.py']);
+    } finally {
+      fs.rmSync(probeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces precedence: negations re-include !dist/keep.js but never bypass .git, node_modules, or mandatory sensitive files', async () => {
+    const precDir = path.join(os.tmpdir(), 'codewinnow-precedence-' + Date.now());
+    fs.mkdirSync(path.join(precDir, 'dist'), { recursive: true });
+    fs.mkdirSync(path.join(precDir, 'dir'), { recursive: true });
+    fs.mkdirSync(path.join(precDir, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(precDir, 'node_modules/pkg'), { recursive: true });
+    fs.writeFileSync(path.join(precDir, 'dist/keep.js'), 'export const k = 1;\n');
+    fs.writeFileSync(path.join(precDir, 'dist/drop.js'), 'export const d = 2;\n');
+    fs.writeFileSync(path.join(precDir, 'dir/.env'), 'SECRET=1\n');
+    fs.writeFileSync(path.join(precDir, 'dir/key.pem'), 'PEM\n');
+    fs.writeFileSync(path.join(precDir, 'dir/keep.txt'), 'KEEP\n');
+    fs.writeFileSync(path.join(precDir, '.git/HEAD'), 'ref: refs/heads/main\n');
+    fs.writeFileSync(path.join(precDir, 'node_modules/pkg/index.js'), 'module.exports = 1;\n');
+
+    try {
+      const skipped: any[] = [];
+      const files = await getFiles(
+        precDir,
+        ['!dist/keep.js', 'dir/*', '!dir/keep.txt', '!dir/.env', '!dir/key.pem', '!.git/HEAD', '!node_modules/pkg/index.js'],
+        false,
+        10 * 1024 * 1024,
+        skipped
+      );
+      expect(files.map(f => f.relativePath)).toEqual(['dir/keep.txt', 'dist/keep.js']);
+      expect([...skipped].sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+        { path: 'dir/.env', reason: 'sensitive-file' },
+        { path: 'dir/key.pem', reason: 'sensitive-file' },
+      ]);
+    } finally {
+      fs.rmSync(precDir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves root-anchoring in directorySubtreeIgnore for dist/** and /dir/** while pruning unanchored dir and dir/ across depths', async () => {
+    const anchorDir = path.join(os.tmpdir(), 'codewinnow-anchor-' + Date.now());
+    fs.mkdirSync(path.join(anchorDir, 'dist'), { recursive: true });
+    fs.mkdirSync(path.join(anchorDir, 'packages/a/dist'), { recursive: true });
+    fs.mkdirSync(path.join(anchorDir, 'dir'), { recursive: true });
+    fs.mkdirSync(path.join(anchorDir, 'sub/dir'), { recursive: true });
+
+    fs.writeFileSync(path.join(anchorDir, 'dist/root.js'), 'export const r = 1;\n');
+    fs.writeFileSync(path.join(anchorDir, 'packages/a/dist/.gitignore'), 'ignored.txt\n');
+    fs.writeFileSync(path.join(anchorDir, 'packages/a/dist/keep.js'), 'export const k = 1;\n');
+    fs.writeFileSync(path.join(anchorDir, 'packages/a/dist/ignored.txt'), 'NESTED_DIST_IGNORED\n');
+
+    fs.writeFileSync(path.join(anchorDir, 'dir/root.txt'), 'ROOT_DIR\n');
+    fs.writeFileSync(path.join(anchorDir, 'sub/dir/.gitignore'), 'ignored.txt\n');
+    fs.writeFileSync(path.join(anchorDir, 'sub/dir/keep.txt'), 'SUB_DIR_KEEP\n');
+    fs.writeFileSync(path.join(anchorDir, 'sub/dir/ignored.txt'), 'SUB_DIR_IGNORED\n');
+
+    try {
+      // A. Root-anchored default pattern dist/**: root dist pruned, packages/a/dist NOT pruned and its .gitignore loaded
+      const igDefault = new HierarchicalIgnore(anchorDir, ['dist/**'], [], true);
+      expect(igDefault.isDirectoryGloballyIgnored('dist')).toBe(true);
+      expect(igDefault.isDirectoryGloballyIgnored('packages/a/dist')).toBe(false);
+      expect(igDefault.isGloballyIgnored('packages/a/dist/keep.js')).toBe(false);
+
+      const defaultFiles = await getFiles(anchorDir, [], true);
+      expect(defaultFiles.map(f => f.relativePath)).toEqual([
+        'dir/root.txt',
+        'packages/a/dist/keep.js',
+        'sub/dir/keep.txt',
+      ]);
+
+      // B. Root-anchored custom pattern /dir/** (and dir/**): root dir pruned, sub/dir NOT pruned and its .gitignore loaded
+      for (const pat of ['/dir/**', 'dir/**']) {
+        const igAnchored = new HierarchicalIgnore(anchorDir, ['dist/**'], [pat], true);
+        expect(igAnchored.isDirectoryGloballyIgnored('dir')).toBe(true);
+        expect(igAnchored.isDirectoryGloballyIgnored('sub/dir')).toBe(false);
+        expect(igAnchored.isGloballyIgnored('sub/dir/keep.txt')).toBe(false);
+
+        const files = await getFiles(anchorDir, [pat], true);
+        expect(files.map(f => f.relativePath)).toEqual([
+          'packages/a/dist/keep.js',
+          'sub/dir/keep.txt',
+        ]);
+      }
+
+      // C. Unanchored directory patterns dir and dir/: both root dir and sub/dir are excluded consistently
+      for (const pat of ['dir', 'dir/']) {
+        const igUnanchored = new HierarchicalIgnore(anchorDir, ['dist/**'], [pat], true);
+        expect(igUnanchored.isDirectoryGloballyIgnored('dir')).toBe(true);
+        expect(igUnanchored.isDirectoryGloballyIgnored('sub/dir')).toBe(true);
+        expect(igUnanchored.isGloballyIgnored('dir/root.txt')).toBe(true);
+        expect(igUnanchored.isGloballyIgnored('sub/dir/keep.txt')).toBe(true);
+
+        const files = await getFiles(anchorDir, [pat], true);
+        expect(files.map(f => f.relativePath)).toEqual(['packages/a/dist/keep.js']);
+      }
+    } finally {
+      fs.rmSync(anchorDir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves public ValidatedFile TypeScript API compatibility without redactionsByRule', async () => {
+    const compatDir = path.join(os.tmpdir(), 'codewinnow-api-compat-' + Date.now());
+    fs.mkdirSync(compatDir, { recursive: true });
+    try {
+      const legacyValidatedFiles: ValidatedFile[] = [
+        {
+          relativePath: 'src/ranker.ts',
+          content: 'export function rankerTieBreak() { return 1; }\n',
+          bytes: 47,
+          redacted: false,
+        },
+      ];
+      const selection = selectTaskFiles(legacyValidatedFiles, 'Fix rankerTieBreak');
+      expect(selection.selectedFiles.map(f => f.relativePath)).toEqual(['src/ranker.ts']);
+      const infos = await readFiles(compatDir, legacyValidatedFiles);
+      expect(infos).toHaveLength(1);
+      expect(infos[0].path).toBe('src/ranker.ts');
+    } finally {
+      fs.rmSync(compatDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0)', () => {
+  it('validates 1.0.0 and 1.1.0 manifests under new schema while verifying v0.1.0 strict schema rejects test-intent-match', () => {
+    const newSchema = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'schemas/manifest-v1.json'), 'utf-8'));
+    const oldSchema = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src/__fixtures__/manifest-v1.0.0.schema.json'), 'utf-8'));
+
+    const ajvNew = new Ajv({ strict: false });
+    addFormats(ajvNew);
+    const validateNew = ajvNew.compile(newSchema);
+
+    const ajvOld = new Ajv({ strict: false });
+    addFormats(ajvOld);
+    const validateOld = ajvOld.compile(oldSchema);
+
+    const base = {
+      $schema: 'https://raw.githubusercontent.com/gokulgawande/codewinnow/main/schemas/manifest-v1.json',
+      tool: { name: 'codewinnow', version: '0.1.0' },
+      generation: { format: 'markdown', targetDirectory: '.', generatedAt: '2026-12-01T00:00:00.000Z' },
+      tokenAccounting: { tokenizer: 'cl100k_base', isProxy: true, totalTokens: 100, label: '100 tokens' },
+      pricing: { available: true, modelId: 'gpt-6.2-sol', modelName: 'GPT-6.2 Sol', inputCostPerMillion: 2, estimatedCost: 0.0002, currency: 'USD', pricingVerifiedDate: '2026-12-01', pricingSource: 'https://openai.com/api/pricing/', disclaimer: 'proxy' },
+      budget: { maxFileSizeMb: 10, maxTotalSizeMb: 50, maxOutputTokens: null, budgetSatisfied: true },
+      metrics: { candidateFilesScanned: 5, includedFilesCount: 1, excludedFilesCount: 0, aggregateInputBytes: 100, outputBytes: 120, outputTokens: 100 },
+      security: { redactionCount: 0, redactionsByRule: {}, redactedFiles: [], statement: 'heuristic' },
+      files: [{ path: 'tests/test_a.py', bytes: 100, tokens: 25, sha256: 'a'.repeat(64) }],
+      exclusions: { countsByReason: {}, items: [] },
+      artifact: { sha256: 'b'.repeat(64) },
+    };
+
+    const v100Manifest = {
+      ...base,
+      schemaVersion: '1.0.0',
+      selection: {
+        selectionMode: 'task-aware',
+        algorithmVersion: '1.0.0',
+        taskQueryHash: 'c'.repeat(64),
+        candidateCount: 5,
+        selectedCount: 1,
+        decisions: [{ path: 'tests/test_a.py', score: 10, reasons: ['content-term-match'] }],
+      },
+    };
+
+    const v110Manifest = {
+      ...base,
+      schemaVersion: '1.1.0',
+      selection: {
+        selectionMode: 'task-aware',
+        algorithmVersion: '1.1.0',
+        taskQueryHash: 'c'.repeat(64),
+        candidateCount: 5,
+        selectedCount: 1,
+        decisions: [{ path: 'tests/test_a.py', score: 10, reasons: ['content-term-match', 'test-intent-match'] }],
+      },
+    };
+
+    expect(validateNew(v100Manifest)).toBe(true);
+    expect(validateNew(v110Manifest)).toBe(true);
+    expect(validateOld(v110Manifest)).toBe(false);
+
+    // Generated manifests emit schemaVersion 1.1.0 and algorithmVersion 1.1.0
+    const generated = buildManifest({
+      result: processFull(
+        [{ path: 'src/a.ts', content: 'export const a = 1;\n', tokens: 6, bytes: 20, sha256: 'd'.repeat(64) }],
+        'markdown',
+        'gpt-6.2-sol'
+      ),
+      targetDir: '.',
+      skippedFiles: [],
+      maxFileSizeMb: 10,
+      maxTotalSizeMb: 50,
+      candidateFilesCount: 1,
+    });
+    expect(generated.schemaVersion).toBe('1.1.0');
+    expect(validateNew(generated)).toBe(true);
   });
 });

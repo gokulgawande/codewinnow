@@ -317,7 +317,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
     expect(fs.existsSync(manifestPath)).toBe(true);
 
     const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-    expect(parsed.schemaVersion).toBe('1.0.0');
+    expect(parsed.schemaVersion).toBe('1.1.0');
     expect(parsed.tool.name).toBe('codewinnow');
     expect(parsed.tokenAccounting.tokenizer).toBe('cl100k_base');
     expect(Array.isArray(parsed.files)).toBe(true);
@@ -411,7 +411,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
       expect(fs.existsSync(path.join(consumerDir, 'manifest.json'))).toBe(true);
 
       const manifestContent = JSON.parse(fs.readFileSync(path.join(consumerDir, 'manifest.json'), 'utf-8'));
-      expect(manifestContent.schemaVersion).toBe('1.0.0');
+      expect(manifestContent.schemaVersion).toBe('1.1.0');
       expect(manifestContent.tool.name).toBe('codewinnow');
       expect(manifestContent.artifact.sha256).toMatch(/^[a-f0-9]{64}$/);
     } finally {
@@ -468,7 +468,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
       const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
       expect(manifest.selection).toBeDefined();
       expect(manifest.selection.selectionMode).toBe('task-aware');
-      expect(manifest.selection.algorithmVersion).toBe('1.0.0');
+      expect(manifest.selection.algorithmVersion).toBe('1.1.0');
       expect(manifest.selection.taskQueryHash).toMatch(/^[a-f0-9]{64}$/);
       expect(manifest.selection.candidateCount).toBeGreaterThanOrEqual(3);
       expect(manifest.selection.selectedCount).toBeGreaterThan(0);
@@ -559,6 +559,262 @@ describe('CodeWinnow E2E CLI Tests', () => {
 
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Error:');
+    });
+  });
+
+  describe('Privacy Exclusions & Task-Aware Manifest Accounting E2E (Issues 1 & 3)', () => {
+    let e2ePrivacyDir: string;
+
+    beforeAll(() => {
+      e2ePrivacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-e2e-privacy-'));
+      fs.mkdirSync(path.join(e2ePrivacyDir, 'personas/test-user'), { recursive: true });
+      fs.mkdirSync(path.join(e2ePrivacyDir, 'clients/example'), { recursive: true });
+      fs.mkdirSync(path.join(e2ePrivacyDir, 'internal/strategy'), { recursive: true });
+      fs.mkdirSync(path.join(e2ePrivacyDir, 'internal/.hidden-dir'), { recursive: true });
+      fs.mkdirSync(path.join(e2ePrivacyDir, 'src'), { recursive: true });
+
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'personas/test-user/private-notes.md'), 'SYNTHETIC_PRIVATE_RANKER_NOTES\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'personas/test-user/.env'), 'SYNTHETIC_IGNORED_ENV=secret\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'personas/test-user/key.pem'), 'SYNTHETIC_IGNORED_PEM\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'clients/example/private-contract.md'), 'SYNTHETIC_CLIENT_CONTRACT\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'internal/strategy/roadmap.md'), 'SYNTHETIC_INTERNAL_ROADMAP\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'internal/.hidden-dir/secret.txt'), 'SYNTHETIC_HIDDEN_FILE\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'src/ranker.ts'), 'export function rankCoverage(items: string[]) { return items; }\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'src/utils.ts'), 'export const helper = 1;\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, '.env'), 'SYNTHETIC_SECRET=abc\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, '.gitignore'), 'ignored-by-git.txt\n');
+      fs.writeFileSync(path.join(e2ePrivacyDir, 'ignored-by-git.txt'), 'GITIGNORED_ONLY\n');
+    });
+
+    afterAll(() => {
+      if (e2ePrivacyDir && fs.existsSync(e2ePrivacyDir)) {
+        fs.rmSync(e2ePrivacyDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should exclude user-defined privacy directories via CLI --ignore even with --no-gitignore and reconcile task-aware manifest counts', () => {
+      const outPath = path.join(e2ePrivacyDir, 'out-cli.md');
+      const manifestPath = path.join(e2ePrivacyDir, 'manifest-cli.json');
+
+      const result = spawnSync(process.execPath, [
+        cliPath,
+        e2ePrivacyDir,
+        '--ignore', 'personas/test-user/**,clients/example/**,internal/**',
+        '--no-gitignore',
+        '--task', 'update ranker coverage',
+        '-o', outPath,
+        '--manifest', manifestPath,
+      ], {
+        encoding: 'utf-8',
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain('personas/test-user/.env');
+      expect(result.stdout).not.toContain('personas/test-user/key.pem');
+      const output = fs.readFileSync(outPath, 'utf-8');
+      expect(output).toContain('src/ranker.ts');
+      expect(output).not.toContain('SYNTHETIC_PRIVATE_RANKER_NOTES');
+      expect(output).not.toContain('SYNTHETIC_CLIENT_CONTRACT');
+      expect(output).not.toContain('SYNTHETIC_INTERNAL_ROADMAP');
+      expect(output).not.toContain('SYNTHETIC_HIDDEN_FILE');
+      expect(output).not.toContain('SYNTHETIC_SECRET');
+
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+      const manifestPaths = manifest.files.map((f: any) => f.path);
+      expect(manifestPaths).toContain('src/ranker.ts');
+      expect(manifestPaths).not.toContain('personas/test-user/private-notes.md');
+      expect(manifestPaths).not.toContain('clients/example/private-contract.md');
+      expect(manifestPaths).not.toContain('internal/strategy/roadmap.md');
+      expect(manifestPaths).not.toContain('internal/.hidden-dir/secret.txt');
+
+      // With --no-gitignore, validated candidates = src/ranker.ts, src/utils.ts, ignored-by-git.txt (3)
+      expect(manifest.metrics.candidateFilesScanned).toBe(3);
+      expect(manifest.selection.candidateCount).toBe(3);
+      expect(manifest.metrics.includedFilesCount).toBe(manifest.files.length);
+      expect(manifest.selection.selectedCount).toBe(manifest.files.length);
+      // Only root .env is recorded as sensitive-file; ignored personas/test-user/.env and key.pem do NOT leak
+      expect(manifest.schemaVersion).toBe('1.1.0');
+      expect(manifest.metrics.excludedFilesCount).toBe(manifest.exclusions.items.length);
+      expect(manifest.exclusions.countsByReason['sensitive-file']).toBe(1);
+      expect(manifest.exclusions.items).toEqual([{ path: '.env', reason: 'sensitive-file' }]);
+
+      fs.unlinkSync(outPath);
+      fs.unlinkSync(manifestPath);
+    });
+
+    it('should exclude user-defined privacy directories via .codewinnowrc configuration', () => {
+      const rcPath = path.join(e2ePrivacyDir, '.codewinnowrc');
+      const outPath = path.join(e2ePrivacyDir, 'out-rc.md');
+      const manifestPath = path.join(e2ePrivacyDir, 'manifest-rc.json');
+
+      fs.writeFileSync(rcPath, JSON.stringify({
+        ignore: ['personas/test-user/**', 'clients/example/**', 'internal/**'],
+      }));
+
+      const result = spawnSync(process.execPath, [
+        cliPath,
+        e2ePrivacyDir,
+        '-o', outPath,
+        '--manifest', manifestPath,
+      ], {
+        encoding: 'utf-8',
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain('personas/test-user/.env');
+      expect(result.stdout).not.toContain('personas/test-user/key.pem');
+      const output = fs.readFileSync(outPath, 'utf-8');
+      expect(output).toContain('src/ranker.ts');
+      expect(output).not.toContain('SYNTHETIC_PRIVATE_RANKER_NOTES');
+      expect(output).not.toContain('SYNTHETIC_CLIENT_CONTRACT');
+      expect(output).not.toContain('SYNTHETIC_INTERNAL_ROADMAP');
+      expect(output).not.toContain('SYNTHETIC_HIDDEN_FILE');
+      expect(output).not.toContain('GITIGNORED_ONLY');
+
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+      expect(manifest.metrics.candidateFilesScanned).toBe(manifest.files.length);
+      expect(manifest.metrics.includedFilesCount).toBe(manifest.files.length);
+      expect(manifest.selection).toBeUndefined();
+
+      fs.unlinkSync(rcPath);
+      fs.unlinkSync(outPath);
+      fs.unlinkSync(manifestPath);
+    });
+  });
+
+  describe('Packet-Scoped Security Summary (--task vs non-task)', () => {
+    it('scopes manifest.security and CLI redaction summary to selected files in --task mode and includes sorted all-file redactions otherwise', () => {
+      const secDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-e2e-sec-'));
+      fs.mkdirSync(path.join(secDir, 'src'), { recursive: true });
+
+      const syntheticAwsKey = 'AKIA' + '1234567890ABCDEF';
+      const syntheticGhToken = 'ghp_' + '0123456789abcdefghijklmnopqrstuvwxyz';
+
+      fs.writeFileSync(
+        path.join(secDir, 'src/billing_engine.ts'),
+        `export function calculateBillingTotal() { const key = "${syntheticAwsKey}"; return key.length; }\n`
+      );
+      fs.writeFileSync(
+        path.join(secDir, 'src/unrelated_auth.ts'),
+        `export function unrelatedAuthHelper() { const tok = "${syntheticGhToken}"; return tok.length; }\n`
+      );
+
+      const taskOut = path.join(secDir, 'task-out.md');
+      const taskManifest = path.join(secDir, 'task-manifest.json');
+      const fullOut = path.join(secDir, 'full-out.md');
+      const fullManifest = path.join(secDir, 'full-manifest.json');
+
+      try {
+        // 1. --task mode: only src/billing_engine.ts is selected
+        const taskRes = spawnSync(process.execPath, [
+          cliPath,
+          secDir,
+          '--task', 'Fix calculateBillingTotal in billing_engine',
+          '-o', taskOut,
+          '--manifest', taskManifest,
+        ], { encoding: 'utf-8' });
+
+        expect(taskRes.status).toBe(0);
+        expect(taskRes.stdout).toContain('1 secrets redacted from 1 file(s)');
+        expect(taskRes.stdout).not.toContain('2 secrets redacted');
+
+        const parsedTaskManifest = JSON.parse(fs.readFileSync(taskManifest, 'utf-8'));
+        expect(parsedTaskManifest.files.map((f: any) => f.path)).toEqual(['src/billing_engine.ts']);
+        expect(parsedTaskManifest.security.redactionCount).toBe(1);
+        expect(parsedTaskManifest.security.redactedFiles).toEqual(['src/billing_engine.ts']);
+        expect(parsedTaskManifest.security.redactionsByRule).toEqual({ 'aws-access-key-id': 1 });
+
+        // 2. --dry-run --task mode: verifies rule-level CLI summary excludes unselected files
+        const dryTaskRes = spawnSync(process.execPath, [
+          cliPath,
+          secDir,
+          '--task', 'Fix calculateBillingTotal in billing_engine',
+          '--dry-run',
+        ], { encoding: 'utf-8' });
+        expect(dryTaskRes.status).toBe(0);
+        expect(dryTaskRes.stdout).toContain('1 secret(s) safely redacted across 1 file(s).');
+        expect(dryTaskRes.stdout).toContain('aws-access-key-id');
+        expect(dryTaskRes.stdout).not.toContain('github-token');
+
+        // 3. Non---task mode: both files included, redactedFiles sorted deterministically
+        const fullRes = spawnSync(process.execPath, [
+          cliPath,
+          secDir,
+          '-o', fullOut,
+          '--manifest', fullManifest,
+        ], { encoding: 'utf-8' });
+
+        expect(fullRes.status).toBe(0);
+        expect(fullRes.stdout).toContain('2 secrets redacted from 2 file(s)');
+        const parsedFullManifest = JSON.parse(fs.readFileSync(fullManifest, 'utf-8'));
+        expect(parsedFullManifest.security.redactionCount).toBe(2);
+        expect(parsedFullManifest.security.redactedFiles).toEqual([
+          'src/billing_engine.ts',
+          'src/unrelated_auth.ts',
+        ]);
+        expect(parsedFullManifest.security.redactionsByRule).toEqual({
+          'aws-access-key-id': 1,
+          'github-token': 1,
+        });
+      } finally {
+        fs.rmSync(secDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('CLI vs .codewinnowrc Ignore Precedence', () => {
+    it('gives CLI --ignore highest precedence over .codewinnowrc while preserving .gitignore and mandatory sensitive-file rules', () => {
+      const precDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-e2e-prec-'));
+      fs.mkdirSync(path.join(precDir, 'generated'), { recursive: true });
+      fs.mkdirSync(path.join(precDir, 'dir'), { recursive: true });
+
+      fs.writeFileSync(path.join(precDir, 'generated/keep.ts'), 'export const keep = 1;\n');
+      fs.writeFileSync(path.join(precDir, 'generated/drop.ts'), 'export const drop = 2;\n');
+      fs.writeFileSync(path.join(precDir, 'dir/.gitignore'), 'gitignored.txt\n');
+      fs.writeFileSync(path.join(precDir, 'dir/gitignored.txt'), 'GITIGNORED\n');
+      fs.writeFileSync(path.join(precDir, '.env'), 'SECRET=1\n');
+      fs.writeFileSync(path.join(precDir, '.codewinnowrc'), JSON.stringify({
+        ignore: ['generated/*', '!generated/drop.ts'],
+      }));
+
+      const out1 = path.join(precDir, 'out1.md');
+      const out2 = path.join(precDir, 'out2.md');
+
+      try {
+        // 1. CLI !generated/keep.ts overrides config generated/*; CLI generated/drop.ts overrides config !generated/drop.ts;
+        //    CLI !dir/gitignored.txt does NOT override dir/.gitignore; CLI !.env does NOT bypass mandatory .env exclusion.
+        const res1 = spawnSync(process.execPath, [
+          cliPath,
+          precDir,
+          '--ignore', '!generated/keep.ts,generated/drop.ts,!dir/gitignored.txt,!.env',
+          '-o', out1,
+        ], { encoding: 'utf-8' });
+
+        expect(res1.status).toBe(0);
+        const content1 = fs.readFileSync(out1, 'utf-8');
+        expect(content1).toContain('--- FILE: generated/keep.ts ---');
+        expect(content1).not.toContain('--- FILE: generated/drop.ts ---');
+        expect(content1).not.toContain('--- FILE: dir/gitignored.txt ---');
+        expect(content1).not.toContain('SECRET=1');
+
+        // 2. --no-gitignore disables dir/.gitignore while preserving custom rules and mandatory .env exclusion
+        const res2 = spawnSync(process.execPath, [
+          cliPath,
+          precDir,
+          '--no-gitignore',
+          '--ignore', '!generated/keep.ts,generated/drop.ts,!.env',
+          '-o', out2,
+        ], { encoding: 'utf-8' });
+
+        expect(res2.status).toBe(0);
+        const content2 = fs.readFileSync(out2, 'utf-8');
+        expect(content2).toContain('--- FILE: generated/keep.ts ---');
+        expect(content2).toContain('--- FILE: dir/gitignored.txt ---');
+        expect(content2).not.toContain('--- FILE: generated/drop.ts ---');
+        expect(content2).not.toContain('SECRET=1');
+      } finally {
+        fs.rmSync(precDir, { recursive: true, force: true });
+      }
     });
   });
 });
