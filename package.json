@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "schemas",
+    "CHANGELOG.md",
     "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {

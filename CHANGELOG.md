@@ -9,7 +9,7 @@ All notable changes to CodeWinnow are documented in this file.
 - Improved task-aware ranking (`test-intent-match` reasoning, production-seed prioritization, symmetric 1-hop and 2-hop caller out-degree hub dampening, sublinear `sqrt(estTokens)` density scaling, and deterministic `relativePath` tie-breaking).
 - Better ignore processing, CLI/config precedence, and privacy exclusions (root-anchored `directorySubtreeIgnore` for `dist/**`, `build/**`, `/dir/**`, and `dir/**`; unanchored `dir`/`dir/`/`**/dir/**` multi-depth matching; CLI `--ignore` > `.codewinnowrc` > default precedence; unbypassable `.git/**`, `node_modules/**`, and mandatory sensitive-path rules; packet-scoped `manifest.security` accounting).
 - Manifest schema `1.1.0` and selection algorithm `1.1.0` (backward-compatible with `1.0.0` manifests and optional `ValidatedFile.redactionsByRule` public TypeScript API).
-- Expanded validation and regression coverage (`161` automated tests, Git-independent schema compatibility fixture, and instrumented filesystem-read checks).
+- Expanded validation and regression coverage (`162` automated tests, Git-independent schema compatibility fixture, and instrumented filesystem-read checks).
 
 ### Known Limitations
 

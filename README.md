@@ -173,7 +173,7 @@ Selected Files and Deterministic Reasons:
 ✓ Manifest written to .../demo3-hono-manifest.json
 ```
 
-> **Note:** `--task` is **experimental**. CodeWinnow does not guarantee downstream model task success or benchmark-validated recall across arbitrary repositories in `0.1.0`.
+> **Note:** `--task` is **experimental**. CodeWinnow does not guarantee downstream model task success or benchmark-validated recall across arbitrary repositories in `0.2.0`.
 
 ---
 
@@ -279,7 +279,7 @@ Several strong open-source tools exist for packing repositories for LLMs. The co
 | **Mandatory Sensitive-Path Exclusions** | Always-on sensitive-path blocklist (`.env`, keys, `.aws`, `.kube`, `.npmrc`), active even with `--no-gitignore` | Relies on default/ignore patterns + Secretlint scanning | Relies on `.gitignore` / exclude patterns | Relies on `.gitignore` / exclude patterns |
 | **Content-Level Secret Detection** | Best-effort in-memory regex redaction (non-destructive) | Secretlint scanning (enabled by default; `--no-security-check` to disable) | Not built-in | Not built-in |
 
-CodeWinnow is not the only tool with token counting, budgets, JSON output, or security checks. Its specific focus in `0.1.0` is **fail-closed export budgets (no oversized file written), schema-validated per-file SHA-256 audit manifests, deterministic local-first output, and explainable experimental selection (`--task`)** rather than remote repository cloning, Tree-sitter compression, or custom Handlebars templating.
+CodeWinnow is not the only tool with token counting, budgets, JSON output, or security checks. Its specific focus in `0.2.0` is **fail-closed export budgets (no oversized file written), schema-validated per-file SHA-256 audit manifests, deterministic local-first output, and explainable experimental selection (`--task`)** rather than remote repository cloning, Tree-sitter compression, or custom Handlebars templating.
 
 ---
 
