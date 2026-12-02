@@ -12,7 +12,7 @@ import { processDryRun, processFull } from './processor.js';
 import { DEFAULT_MODEL_ID, ModelPricing, freeEncoder, getEffectiveInputCostPerMillion, getModelPricing, validateModelName, TOKENIZER_ENCODING } from './tokenizer.js';
 import { loadConfigFile } from './config.js';
 import { copyToClipboard } from './clipboard.js';
-import { buildManifest } from './manifest.js';
+import { buildManifest, TOOL_VERSION } from './manifest.js';
 import { selectTaskFiles } from './selector.js';
 
 export * from './selector.js';
@@ -20,7 +20,7 @@ export * from './selector.js';
 program
   .name('codewinnow')
   .description('Deterministic, token-aware context selection and codebase packing CLI for AI coding agents')
-  .version('0.1.0')
+  .version(TOOL_VERSION)
   .argument('[path]', 'Directory to crawl (defaults to current directory)', '.')
   .option('-o, --output <filename>', 'Save output to a file instead of stdout')
   .option('-i, --ignore <patterns>', 'Comma-separated glob patterns to ignore')

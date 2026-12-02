@@ -1,6 +1,6 @@
 {
   "name": "codewinnow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first CLI for deterministic codebase context packs, fail-closed token budgets, and per-file SHA-256 audit manifests for AI coding agents.",
   "main": "dist/index.mjs",
   "types": "dist/index.d.mts",

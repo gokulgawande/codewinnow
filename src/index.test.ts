@@ -1920,6 +1920,33 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0)', () => {
       candidateFilesCount: 1,
     });
     expect(generated.schemaVersion).toBe('1.1.0');
+    expect(generated.tool.version).toBe('0.2.0');
     expect(validateNew(generated)).toBe(true);
+  });
+
+  it('enforces version consistency across package.json, manifest tool.version, schemaVersion 1.1.0, and algorithmVersion 1.1.0', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'));
+    expect(pkg.version).toBe('0.2.0');
+
+    const generated = buildManifest({
+      result: processFull(
+        [{ path: 'src/a.ts', content: 'export const a = 1;\n', tokens: 6, bytes: 20, sha256: 'd'.repeat(64) }],
+        'markdown',
+        'gpt-6.2-sol'
+      ),
+      targetDir: '.',
+      skippedFiles: [],
+      maxFileSizeMb: 10,
+      maxTotalSizeMb: 50,
+      candidateFilesCount: 1,
+    });
+    expect(generated.tool.version).toBe(pkg.version);
+    expect(generated.schemaVersion).toBe('1.1.0');
+
+    const sel = selectTaskFiles(
+      [{ relativePath: 'src/a.ts', content: 'export const alphaToken = 1;\n', bytes: 28, redacted: false }],
+      'update alphaToken'
+    );
+    expect(sel.metadata.algorithmVersion).toBe('1.1.0');
   });
 });
