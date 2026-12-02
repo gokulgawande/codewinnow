@@ -4,6 +4,7 @@ import { TOKENIZER_ENCODING, getEffectiveInputCostPerMillion, getModelPricing } 
 import { generateOutput } from './processor.js';
 
 export const MANIFEST_SCHEMA_VERSION = '1.1.0';
+export const TOOL_VERSION = '0.2.0';
 
 export interface ManifestSchema {
   $schema: string;
@@ -142,7 +143,7 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
     tool: {
       name: 'codewinnow',
-      version: '0.1.0',
+      version: TOOL_VERSION,
     },
     generation: {
       format: result.format,
