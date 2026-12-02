@@ -16,9 +16,11 @@ const createIgnore = (typeof _ignore === 'function' ? _ignore : (_ignore as any)
  */
 export class HierarchicalIgnore {
   private globalIgnore: Ignore;
+  private directorySubtreeIgnore: Ignore;
   private directoryIgnores: Map<string, Ignore> = new Map();
   private respectGitignore: boolean;
   private rootDir: string;
+  private hasCustomNegations: boolean = false;
 
   constructor(
     rootDir: string,
@@ -31,11 +33,43 @@ export class HierarchicalIgnore {
     
     // Global filter for default patterns and custom CLI/config patterns
     this.globalIgnore = createIgnore();
+    this.directorySubtreeIgnore = createIgnore();
     if (defaultPatterns.length > 0) {
       this.globalIgnore.add(defaultPatterns);
     }
-    if (customPatterns.length > 0) {
-      this.globalIgnore.add(customPatterns);
+    const normalizedCustom = customPatterns
+      .map(p => p.trim().replace(/\\/g, '/').replace(/^(!?)\.\//, '$1'))
+      .filter(Boolean);
+    this.hasCustomNegations = normalizedCustom.some(p => p.startsWith('!'));
+    if (normalizedCustom.length > 0) {
+      this.globalIgnore.add(normalizedCustom);
+    }
+    // Never allow custom negations to unignore .git or node_modules
+    this.globalIgnore.add(['.git/**', 'node_modules/**']);
+
+    if (!this.hasCustomNegations) {
+      const dirSubtreePatterns: string[] = [];
+      for (const raw of [...defaultPatterns, ...normalizedCustom]) {
+        if (raw.startsWith('!')) continue;
+        const isRootAnchored = raw.startsWith('/');
+        const cleaned = raw.replace(/^\/+/, '');
+        if (!cleaned) continue;
+        if (cleaned.endsWith('/**')) {
+          const dir = cleaned.slice(0, -3).replace(/\/+$/, '');
+          if (dir) {
+            const anchored = dir.startsWith('**/') ? dir : `/${dir}`;
+            dirSubtreePatterns.push(anchored, `${anchored}/`);
+          }
+        } else if (cleaned.endsWith('/')) {
+          dirSubtreePatterns.push(isRootAnchored ? `/${cleaned}` : cleaned);
+        } else if (!/[*?[\]{}]/.test(cleaned)) {
+          const target = isRootAnchored ? `/${cleaned}` : cleaned;
+          dirSubtreePatterns.push(target, `${target}/`);
+        }
+      }
+      if (dirSubtreePatterns.length > 0) {
+        this.directorySubtreeIgnore.add(dirSubtreePatterns);
+      }
     }
 
     if (this.respectGitignore) {
@@ -65,15 +99,57 @@ export class HierarchicalIgnore {
       const entries = fs.readdirSync(dir, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isDirectory()) {
-          // Never recurse into .git or node_modules
+          // Never recurse into .git, node_modules, or globally ignored directories
           if (entry.name !== '.git' && entry.name !== 'node_modules') {
-            this.loadGitignoreFiles(path.join(dir, entry.name));
+            const subDirPath = path.join(dir, entry.name);
+            const relSubDir = path.relative(this.rootDir, subDirPath).replace(/\\/g, '/');
+            if (!this.isDirectoryGloballyIgnored(relSubDir)) {
+              this.loadGitignoreFiles(subDirPath);
+            }
           }
         }
       }
     } catch {
       // Directory read error, skip
     }
+  }
+
+  /**
+   * Check if a relative path matches built-in default or explicit user global ignore patterns
+   * (independent of .gitignore rules).
+   */
+  public isGloballyIgnored(relativePath: string): boolean {
+    const normalized = relativePath.replace(/\\/g, '/').replace(/^\.\//, '');
+    return this.globalIgnore.ignores(normalized);
+  }
+
+  /**
+   * Check if a directory subtree is excluded by explicit directory/subtree global ignore patterns
+   * (such as `dir`, `dir/`, or `dir/**`). Wildcard file patterns like `__*` or `*probe*` do not
+   * trigger directory pruning. Disabled for non-`.git`/`node_modules` directories when custom
+   * negation (`!`) patterns are present so re-included subtrees and nested `.gitignore` files are
+   * not skipped prematurely.
+   */
+  public isDirectoryGloballyIgnored(relDir: string): boolean {
+    const normalized = relDir.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!normalized || normalized === '.') {
+      return false;
+    }
+    if (
+      normalized === '.git' ||
+      normalized.startsWith('.git/') ||
+      normalized === 'node_modules' ||
+      normalized.startsWith('node_modules/')
+    ) {
+      return true;
+    }
+    if (this.hasCustomNegations) {
+      return false;
+    }
+    return (
+      this.directorySubtreeIgnore.ignores(normalized) ||
+      this.directorySubtreeIgnore.ignores(`${normalized}/`)
+    );
   }
 
   /**

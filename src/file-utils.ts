@@ -142,6 +142,30 @@ export async function getFiles(
     respectGitignore
   );
 
+  // Prune default and explicit positive custom ignore subtrees during glob traversal
+  // when no negation (!) patterns are present in customIgnorePatterns.
+  const normalizedCustom = customIgnorePatterns
+    .map(p => p.trim().replace(/\\/g, '/').replace(/^(!?)\.\//, '$1'))
+    .filter(Boolean);
+  const hasNegations = normalizedCustom.some(p => p.startsWith('!'));
+  const expandedPositiveCustom = hasNegations
+    ? []
+    : normalizedCustom.flatMap(pattern => {
+        const cleaned = pattern.replace(/^\/+/, '');
+        if (!cleaned) return [];
+        if (cleaned.endsWith('/')) {
+          const dir = cleaned.replace(/\/+$/, '');
+          return dir ? [dir, `${dir}/**`] : [];
+        }
+        if (!/[*?[\]{}]/.test(cleaned)) {
+          return [cleaned, `${cleaned}/**`];
+        }
+        return [cleaned];
+      });
+  const globIgnorePatterns = hasNegations
+    ? ['.git/**', 'node_modules/**']
+    : [...DEFAULT_IGNORE_PATTERNS, ...expandedPositiveCustom];
+
   // Find candidate files using glob
   const files = await glob('**/*', {
     cwd: absoluteRoot,
@@ -149,6 +173,7 @@ export async function getFiles(
     dot: true,
     absolute: false,
     follow: false,
+    ignore: globIgnorePatterns,
   });
 
   const validatedFiles: ValidatedFile[] = [];
@@ -158,18 +183,25 @@ export async function getFiles(
   for (const file of files) {
     const normalizedPath = file.replace(/\\/g, '/');
 
-    // 1. Mandatory Sensitive File Check (Cannot be bypassed with --no-gitignore)
-    if (isSensitivePath(file)) {
-      skippedFiles.push({ path: file, reason: 'sensitive-file' });
+    // 1. Explicit User Privacy & Default Global Exclusions
+    // Evaluated BEFORE mandatory sensitive-file logging so private paths inside
+    // user-excluded directories do not leak into CLI output or manifest exclusions.
+    if (ignoreEngine.isGloballyIgnored(normalizedPath)) {
       continue;
     }
 
-    // 2. Hierarchical Ignore Check (.gitignore + custom + defaults)
+    // 2. Mandatory Sensitive File Check (Cannot be bypassed with --no-gitignore or .gitignore)
+    if (isSensitivePath(normalizedPath)) {
+      skippedFiles.push({ path: normalizedPath, reason: 'sensitive-file' });
+      continue;
+    }
+
+    // 3. Repository .gitignore Hierarchy Check
     if (ignoreEngine.isIgnored(normalizedPath)) {
       continue;
     }
 
-    // 3. Quick extension-based binary skip
+    // 4. Quick extension-based binary skip
     if (isBinaryFile(file)) {
       continue;
     }
@@ -183,26 +215,26 @@ export async function getFiles(
       
       // Exclude destination output file
       if (realOutputPath && (fullPath === realOutputPath || realPath === realOutputPath)) {
-        skippedFiles.push({ path: file, reason: 'output-file-excluded' });
+        skippedFiles.push({ path: normalizedPath, reason: 'output-file-excluded' });
         continue;
       }
 
       // Exclude destination manifest file
       if (realManifestPath && (fullPath === realManifestPath || realPath === realManifestPath)) {
-        skippedFiles.push({ path: file, reason: 'manifest-file-excluded' });
+        skippedFiles.push({ path: normalizedPath, reason: 'manifest-file-excluded' });
         continue;
       }
 
       // Symlink escape check
       if (!isWithinRoot(realPath, realRoot)) {
-        skippedFiles.push({ path: file, reason: 'symlink-outside-root' });
+        skippedFiles.push({ path: normalizedPath, reason: 'symlink-outside-root' });
         continue;
       }
 
       // 5. Per-file size limit check
       const stats = fs.statSync(realPath);
       if (stats.size > maxFileSize) {
-        skippedFiles.push({ path: file, reason: 'file-too-large' });
+        skippedFiles.push({ path: normalizedPath, reason: 'file-too-large' });
         continue;
       }
 
@@ -216,7 +248,7 @@ export async function getFiles(
 
       // Check binary null-bytes
       if (isBinaryContent(buffer)) {
-        skippedFiles.push({ path: file, reason: 'binary-content' });
+        skippedFiles.push({ path: normalizedPath, reason: 'binary-content' });
         continue;
       }
 
@@ -225,7 +257,7 @@ export async function getFiles(
       try {
         rawText = utf8Decoder.decode(buffer);
       } catch {
-        skippedFiles.push({ path: file, reason: 'utf8-decode-error' });
+        skippedFiles.push({ path: normalizedPath, reason: 'utf8-decode-error' });
         continue;
       }
 
@@ -233,7 +265,7 @@ export async function getFiles(
       const redactionResult = scanAndRedactContent(rawText);
       if (redactionResult.redacted && securitySummary) {
         securitySummary.totalRedactions += redactionResult.totalRedactions;
-        securitySummary.redactedFiles.push(file);
+        securitySummary.redactedFiles.push(normalizedPath);
         for (const [ruleId, count] of Object.entries(redactionResult.redactionsByRule)) {
           securitySummary.redactionsByRule[ruleId] = (securitySummary.redactionsByRule[ruleId] || 0) + count;
         }
@@ -241,7 +273,7 @@ export async function getFiles(
 
       cumulativeBytes += stats.size;
       validatedFiles.push({
-        relativePath: file,
+        relativePath: normalizedPath,
         content: redactionResult.content,
         bytes: Buffer.byteLength(redactionResult.content, 'utf-8'),
         redacted: redactionResult.redacted,
@@ -253,9 +285,9 @@ export async function getFiles(
       }
       if (error instanceof Error) {
         if ('code' in error && (error.code === 'EACCES' || error.code === 'EPERM')) {
-          skippedFiles.push({ path: file, reason: 'permission-denied' });
+          skippedFiles.push({ path: normalizedPath, reason: 'permission-denied' });
         } else {
-          skippedFiles.push({ path: file, reason: 'not-found' });
+          skippedFiles.push({ path: normalizedPath, reason: 'not-found' });
         }
       }
       continue;
@@ -297,17 +329,18 @@ export async function readFiles(
         redacted: item.redacted,
       });
     } else if (typeof item === 'string') {
+      const normalizedItem = item.replace(/\\/g, '/');
       const fullPath = path.join(absoluteRoot, item);
       try {
         const realPath = fs.realpathSync(fullPath);
         if (!isWithinRoot(realPath, realRoot)) {
-          skippedFiles.push({ path: item, reason: 'symlink-outside-root' });
+          skippedFiles.push({ path: normalizedItem, reason: 'symlink-outside-root' });
           continue;
         }
 
         const buffer = fs.readFileSync(realPath);
         if (isBinaryContent(buffer)) {
-          skippedFiles.push({ path: item, reason: 'binary-content' });
+          skippedFiles.push({ path: normalizedItem, reason: 'binary-content' });
           continue;
         }
 
@@ -315,7 +348,7 @@ export async function readFiles(
         try {
           content = utf8Decoder.decode(buffer);
         } catch {
-          skippedFiles.push({ path: item, reason: 'utf8-decode-error' });
+          skippedFiles.push({ path: normalizedItem, reason: 'utf8-decode-error' });
           continue;
         }
 
@@ -323,7 +356,7 @@ export async function readFiles(
         const sha256 = crypto.createHash('sha256').update(redaction.content).digest('hex');
 
         results.push({
-          path: item,
+          path: normalizedItem,
           content: redaction.content,
           bytes: Buffer.byteLength(redaction.content, 'utf-8'),
           tokens: 0,
@@ -332,9 +365,9 @@ export async function readFiles(
         });
       } catch (error) {
         if (error instanceof Error && ('code' in error && (error.code === 'EACCES' || error.code === 'EPERM'))) {
-          skippedFiles.push({ path: item, reason: 'permission-denied' });
+          skippedFiles.push({ path: normalizedItem, reason: 'permission-denied' });
         } else {
-          skippedFiles.push({ path: item, reason: 'not-found' });
+          skippedFiles.push({ path: normalizedItem, reason: 'not-found' });
         }
       }
     }

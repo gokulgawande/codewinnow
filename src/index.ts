@@ -59,7 +59,7 @@ program
     }
     return parsed;
   })
-  .option('-t, --task <description>', 'Select context files relevant to an engineering task description')
+  .option('-t, --task <description>', '[Experimental] Select context files relevant to an engineering task description')
   .option('--explain-selection', 'Display file selection scores and reasons on stderr (requires --task)')
   .helpOption('-h, --help', 'Display help for command');
 
@@ -90,12 +90,12 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Combine custom ignore patterns from CLI and config file
+  // Combine custom ignore patterns: config file first, CLI flags last so CLI takes highest precedence
   const cliIgnorePatterns = options.ignore
     ? options.ignore.split(',').map(p => p.trim()).filter(p => p.length > 0)
     : [];
   const configIgnorePatterns = configFile?.ignore || [];
-  const customIgnorePatterns = Array.from(new Set([...cliIgnorePatterns, ...configIgnorePatterns]));
+  const customIgnorePatterns = [...configIgnorePatterns, ...cliIgnorePatterns];
 
   // Resolve active output format (CLI flag > config file > 'markdown')
   const format: OutputFormat = options.format || configFile?.format || 'markdown';
@@ -141,13 +141,8 @@ async function main(): Promise<void> {
   const outputFilePath = options.output ? path.resolve(options.output) : undefined;
   const manifestFilePath = manifestPath ? path.resolve(manifestPath) : undefined;
 
-  // Track skipped files and security events
+  // Track skipped files
   const skippedFiles: SkippedFile[] = [];
-  const securitySummary: SecuritySummary = {
-    totalRedactions: 0,
-    redactionsByRule: {},
-    redactedFiles: [],
-  };
 
   const isStdoutContext = !options.output && !options.dryRun;
   const spinner = isStdoutContext ? null : ora('Scanning files...').start();
@@ -157,13 +152,12 @@ async function main(): Promise<void> {
     const validatedFiles = await getFiles(
       absolutePath,
       customIgnorePatterns,
-      !options.noGitignore,
+      options.gitignore !== false && !options.noGitignore,
       maxFileSizeBytes,
       skippedFiles,
       outputFilePath,
       manifestFilePath,
-      maxTotalSizeBytes,
-      securitySummary
+      maxTotalSizeBytes
     );
 
     if (validatedFiles.length === 0) {
@@ -217,9 +211,25 @@ async function main(): Promise<void> {
     // Convert in-memory validated files to FileInfo array
     const fileInfos = await readFiles(absolutePath, filesToProcess, skippedFiles);
 
+    // Derive manifest/CLI security summary unconditionally from the emitted context packet
+    const packetSecuritySummary: SecuritySummary = filesToProcess.reduce<SecuritySummary>(
+      (acc, f) => {
+        if (f.redacted) {
+          acc.redactedFiles.push(f.relativePath);
+          for (const [ruleId, count] of Object.entries(f.redactionsByRule ?? {})) {
+            acc.redactionsByRule[ruleId] = (acc.redactionsByRule[ruleId] || 0) + count;
+            acc.totalRedactions += count;
+          }
+        }
+        return acc;
+      },
+      { totalRedactions: 0, redactionsByRule: {}, redactedFiles: [] }
+    );
+    packetSecuritySummary.redactedFiles.sort((a, b) => a.localeCompare(b));
+
     if (options.dryRun) {
       if (spinner) spinner.stop();
-      const result: DryRunResult = processDryRun(fileInfos, format, model, maxOutputTokens, securitySummary, selectionMetadata);
+      const result: DryRunResult = processDryRun(fileInfos, format, model, maxOutputTokens, packetSecuritySummary, selectionMetadata);
       printDryRunResult(result, maxFileSizeMb, maxTotalSizeMb);
 
       if (manifestFilePath) {
@@ -229,6 +239,7 @@ async function main(): Promise<void> {
           skippedFiles,
           maxFileSizeMb,
           maxTotalSizeMb,
+          candidateFilesCount: validatedFiles.length,
         });
         fs.writeFileSync(manifestFilePath, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
         console.log(chalk.green(`✓ Manifest written to ${manifestPath}`));
@@ -243,7 +254,7 @@ async function main(): Promise<void> {
       spinner.text = `Generating ${format.toUpperCase()} context...`;
     }
 
-    const result = processFull(fileInfos, format, model, maxOutputTokens, securitySummary, selectionMetadata);
+    const result = processFull(fileInfos, format, model, maxOutputTokens, packetSecuritySummary, selectionMetadata);
     if (spinner) spinner.stop();
 
     // Enforce hard output-token budget guard
@@ -299,6 +310,7 @@ async function main(): Promise<void> {
         maxFileSizeMb,
         maxTotalSizeMb,
         rawOutput: result.output,
+        candidateFilesCount: validatedFiles.length,
       });
       fs.writeFileSync(manifestFilePath, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
       if (options.output) {
