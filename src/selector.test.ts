@@ -613,7 +613,7 @@ describe('Task-Aware Selector Unit Tests', () => {
     it('identifies test files across TS/JS and Python naming conventions without misclassifying non-code files', () => {
       expect(isTestFile('src/index.test.ts')).toBe(true);
       expect(isTestFile('src/app.spec.tsx')).toBe(true);
-      expect(isTestFile('tests/polaris/test_editorial_learning_flywheel.py')).toBe(true);
+      expect(isTestFile('tests/sample/test_relevant_regression.py')).toBe(true);
       expect(isTestFile('src/billing_test.py')).toBe(true);
       expect(isTestFile('test/unit/helper.py')).toBe(true);
       expect(isTestFile('fixtures/test_data.json')).toBe(false);

@@ -306,7 +306,7 @@ CodeWinnow cannot infer every user-specific private directory (such as personal 
 **Via CLI (`--ignore`):**
 
 ```bash
-npx codewinnow . --ignore "personas/gokul/**,clients/acme/**,internal/**" --dry-run
+npx codewinnow . --ignore "personas/test-user/**,clients/acme/**,internal/**" --dry-run
 ```
 
 **Via `.codewinnowrc` (JSON configuration):**
@@ -314,7 +314,7 @@ npx codewinnow . --ignore "personas/gokul/**,clients/acme/**,internal/**" --dry-
 ```json
 {
   "ignore": [
-    "personas/gokul/**",
+    "personas/test-user/**",
     "clients/acme/**",
     "internal/**"
   ]

@@ -1641,11 +1641,11 @@ describe('User-Defined Privacy Exclusions (Issue 3)', () => {
   it('prevents sensitive files (.env, .pem) inside user-ignored dirs from leaking into skippedFiles and avoids reading ignored files', async () => {
     const leakDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-privacy-leak-'));
     try {
-      fs.mkdirSync(path.join(leakDir, 'personas/gokul/nested'), { recursive: true });
+      fs.mkdirSync(path.join(leakDir, 'personas/test-user/nested'), { recursive: true });
       fs.mkdirSync(path.join(leakDir, 'src'), { recursive: true });
-      const ignoredEnv = path.join(leakDir, 'personas/gokul/.env');
-      const ignoredPem = path.join(leakDir, 'personas/gokul/nested/key.pem');
-      const ignoredTxt = path.join(leakDir, 'personas/gokul/notes.md');
+      const ignoredEnv = path.join(leakDir, 'personas/test-user/.env');
+      const ignoredPem = path.join(leakDir, 'personas/test-user/nested/key.pem');
+      const ignoredTxt = path.join(leakDir, 'personas/test-user/notes.md');
       const rootEnv = path.join(leakDir, '.env');
       fs.writeFileSync(ignoredEnv, 'IGNORED_ENV=1\n');
       fs.writeFileSync(ignoredPem, 'IGNORED_PEM\n');
@@ -1657,15 +1657,15 @@ describe('User-Defined Privacy Exclusions (Issue 3)', () => {
       // skippedFiles would record permission-denied.
       fs.chmodSync(ignoredTxt, 0o000);
       const skipped: any[] = [];
-      const files = await getFiles(leakDir, ['personas/gokul/**'], false, 10 * 1024 * 1024, skipped);
+      const files = await getFiles(leakDir, ['personas/test-user/**'], false, 10 * 1024 * 1024, skipped);
 
       expect(files.map(f => f.relativePath)).toEqual(['src/app.ts']);
       // Ignored .env, .pem, and unreadable notes.md must NOT leak into skippedFiles
-      expect(skipped.some(s => s.path.includes('personas/gokul'))).toBe(false);
+      expect(skipped.some(s => s.path.includes('personas/test-user'))).toBe(false);
       // Root .env outside ignored dirs remains mandatory-excluded even with --no-gitignore
       expect(skipped).toEqual([{ path: '.env', reason: 'sensitive-file' }]);
     } finally {
-      try { fs.chmodSync(path.join(leakDir, 'personas/gokul/notes.md'), 0o644); } catch {}
+      try { fs.chmodSync(path.join(leakDir, 'personas/test-user/notes.md'), 0o644); } catch {}
       fs.rmSync(leakDir, { recursive: true, force: true });
     }
   });
