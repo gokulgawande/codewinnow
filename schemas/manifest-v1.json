@@ -793,6 +793,58 @@
           "prefixHaltedAt": {
             "type": ["string", "null"]
           },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rank": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "lexicalScore": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "graphBoost": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "relationshipKind": {
+                  "type": "string"
+                },
+                "estimatedFileTokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "utilityDensity": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "availableBudgetAtEvaluation": {
+                  "type": ["integer", "null"],
+                  "minimum": 0
+                },
+                "marginalPacketTokens": {
+                  "type": ["integer", "null"]
+                },
+                "fitted": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "rank",
+                "lexicalScore",
+                "graphBoost",
+                "relationshipKind",
+                "estimatedFileTokens",
+                "utilityDensity",
+                "availableBudgetAtEvaluation",
+                "marginalPacketTokens",
+                "fitted"
+              ]
+            }
+          },
           "omissions": {
             "type": "array"
           }

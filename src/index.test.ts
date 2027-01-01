@@ -1978,6 +1978,40 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0 vs 1.2.0)',
     delete (missingOmissions.selection as any).omissions;
     expect(validateNew(missingOmissions)).toBe(false);
 
+    // 1.2.0 manifests must include required observability fields on selection.decisions[]
+    const bareDecisionV120 = {
+      ...v120Manifest,
+      selection: {
+        ...v120Manifest.selection,
+        decisions: [{ path: 'tests/test_a.py', score: 10, reasons: ['content-term-match'] }],
+      },
+    };
+    expect(validateNew(bareDecisionV120)).toBe(false);
+
+    const requiredDecisionFields = [
+      'rank',
+      'lexicalScore',
+      'graphBoost',
+      'relationshipKind',
+      'estimatedFileTokens',
+      'utilityDensity',
+      'availableBudgetAtEvaluation',
+      'marginalPacketTokens',
+      'fitted',
+    ];
+    for (const field of requiredDecisionFields) {
+      const partialDecision = { ...v120Manifest.selection.decisions[0] } as Record<string, unknown>;
+      delete partialDecision[field];
+      const invalidManifest = {
+        ...v120Manifest,
+        selection: {
+          ...v120Manifest.selection,
+          decisions: [partialDecision],
+        },
+      };
+      expect(validateNew(invalidManifest)).toBe(false);
+    }
+
     // Generated manifests emit schemaVersion 1.2.0 and algorithmVersion 1.2.0
     const generated = buildManifest({
       result: processFull(
@@ -2217,6 +2251,89 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0 vs 1.2.0)',
     } finally {
       fs.rmSync(matrixDir, { recursive: true, force: true });
       fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates consistency between customIgnorePatterns and ignoreAuditCollector.ruleInputs', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-ignore-consistency-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'pkg'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'a.ts'), 'export const a = 1;\n');
+      fs.writeFileSync(path.join(tmp, 'b.ts'), 'export const b = 2;\n');
+      fs.writeFileSync(path.join(tmp, 'pkg/drop.ts'), 'export const drop = 3;\n');
+      fs.writeFileSync(path.join(tmp, 'pkg/keep.ts'), 'export const keep = 4;\n');
+
+      // 1. Matching pattern lists succeed
+      const matchCollector: any = {
+        ruleInputs: [
+          { source: 'config', pattern: 'a.ts' },
+          { source: 'cli', pattern: 'b.ts' },
+        ],
+      };
+      const matched = await getFiles(tmp, ['a.ts', 'b.ts'], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, matchCollector);
+      expect(matched.map(f => f.relativePath)).toEqual(['pkg/drop.ts', 'pkg/keep.ts']);
+      expect(matchCollector.report.userIgnoreRules.activeRuleCount).toBe(2);
+
+      // 2. Normalization edge cases (whitespace, ./ prefix, backslashes, comments, blanks) match cleanly
+      const normCollector: any = {
+        ruleInputs: [
+          { source: 'cli', pattern: ' # ignored comment ' },
+          { source: 'config', pattern: ' ./pkg\\drop.ts ' },
+          { source: 'cli', pattern: '' },
+          { source: 'cli', pattern: '!./pkg\\keep.ts' },
+        ],
+      };
+      const normed = await getFiles(tmp, ['pkg/drop.ts', '# different comment', '!pkg/keep.ts'], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, normCollector);
+      expect(normed.map(f => f.relativePath)).toEqual(['a.ts', 'b.ts', 'pkg/keep.ts']);
+      expect(normCollector.report.userIgnoreRules.activeRuleCount).toBe(2);
+
+      // 3. Empty pattern lists succeed (and empty customIgnorePatterns inherits ruleInputs cleanly)
+      const emptyCollector: any = { ruleInputs: [] };
+      const emptyFiles = await getFiles(tmp, [], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, emptyCollector);
+      expect(emptyFiles.length).toBe(4);
+      expect(emptyCollector.report.userIgnoreRules.activeRuleCount).toBe(0);
+
+      const inheritCollector: any = { ruleInputs: [{ source: 'cli', pattern: 'a.ts' }] };
+      const inherited = await getFiles(tmp, [], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, inheritCollector);
+      expect(inherited.map(f => f.relativePath)).not.toContain('a.ts');
+      expect(inheritCollector.report.userIgnoreRules.activeRuleCount).toBe(1);
+
+      // 4. Mismatched pattern lists reject with a clear error (content, order, and non-empty vs empty)
+      await expect(
+        getFiles(tmp, ['a.ts'], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, {
+          ruleInputs: [{ source: 'cli', pattern: 'b.ts' }],
+        })
+      ).rejects.toThrow(/Inconsistent ignore configuration/);
+
+      await expect(
+        getFiles(tmp, ['a.ts', 'b.ts'], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, {
+          ruleInputs: [
+            { source: 'cli', pattern: 'b.ts' },
+            { source: 'cli', pattern: 'a.ts' },
+          ],
+        })
+      ).rejects.toThrow(/Inconsistent ignore configuration/);
+
+      await expect(
+        getFiles(tmp, ['a.ts'], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, {
+          ruleInputs: [],
+        })
+      ).rejects.toThrow(/Inconsistent ignore configuration/);
+
+      // Error message must not leak sensitive directory literals
+      let caughtMessage = '';
+      try {
+        await getFiles(tmp, ['personas/test-user/**'], false, 10 * 1024 * 1024, [], undefined, undefined, 50 * 1024 * 1024, undefined, {
+          ruleInputs: [{ source: 'cli', pattern: 'other/**' }],
+        });
+      } catch (err: any) {
+        caughtMessage = err.message;
+      }
+      expect(caughtMessage).toContain('Inconsistent ignore configuration');
+      expect(caughtMessage).not.toContain('personas/test-user');
+      expect(caughtMessage).not.toContain('other/**');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

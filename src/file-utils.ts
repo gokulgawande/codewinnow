@@ -165,6 +165,26 @@ export async function getFiles(
     }
   }
 
+  const normalizeIgnorePattern = (pattern: string): string =>
+    pattern.trim().replace(/\\/g, '/').replace(/^(!?)\.\//, '$1');
+
+  // Ensure customIgnorePatterns and ignoreAuditCollector.ruleInputs cannot silently diverge
+  if (ignoreAuditCollector?.ruleInputs !== undefined && customIgnorePatterns.length > 0) {
+    const normArg = customIgnorePatterns
+      .map(normalizeIgnorePattern)
+      .filter(p => p.length > 0 && !p.startsWith('#'));
+    const normCollector = ignoreAuditCollector.ruleInputs
+      .map(entry => normalizeIgnorePattern(entry.pattern))
+      .filter(p => p.length > 0 && !p.startsWith('#'));
+    const sameLength = normArg.length === normCollector.length;
+    const sameOrder = sameLength && normArg.every((p, idx) => p === normCollector[idx]);
+    if (!sameOrder) {
+      throw new Error(
+        `Inconsistent ignore configuration: customIgnorePatterns (${normArg.length} effective rule(s)) and ignoreAuditCollector.ruleInputs (${normCollector.length} effective rule(s)) do not match after normalization.`
+      );
+    }
+  }
+
   const effectiveCustomPatterns = customIgnorePatterns.length > 0
     ? customIgnorePatterns
     : (ignoreAuditCollector?.ruleInputs?.map(r => r.pattern) ?? []);
@@ -184,14 +204,14 @@ export async function getFiles(
   const normalizedRuleEntries = rawRuleInputs
     .map(entry => ({
       source: entry.source,
-      normalized: entry.pattern.trim().replace(/\\/g, '/').replace(/^(!?)\.\//, '$1'),
+      normalized: normalizeIgnorePattern(entry.pattern),
     }))
     .filter(entry => entry.normalized.length > 0 && !entry.normalized.startsWith('#'));
 
   // Prune default and explicit positive custom ignore subtrees during glob traversal
   // when no negation (!) patterns are present in effectiveCustomPatterns.
   const normalizedCustom = effectiveCustomPatterns
-    .map(p => p.trim().replace(/\\/g, '/').replace(/^(!?)\.\//, '$1'))
+    .map(normalizeIgnorePattern)
     .filter(p => p.length > 0 && !p.startsWith('#'));
   const hasNegations = normalizedCustom.some(p => p.startsWith('!'));
 
