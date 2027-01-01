@@ -6,8 +6,8 @@ import chalk from 'chalk';
 
 
 import ora from 'ora';
-import { CliOptions, DryRunResult, ManifestSelectionMetadata, OutputFormat, SecuritySummary, SkippedFile } from './types.js';
-import { AggregateSizeExceededError, getFiles, readFiles } from './file-utils.js';
+import { CliOptions, DryRunResult, IgnoreRuleInput, ManifestSelectionMetadata, OutputFormat, SecuritySummary, SkippedFile } from './types.js';
+import { AggregateSizeExceededError, IgnoreAuditCollector, getFiles, readFiles } from './file-utils.js';
 import { processDryRun, processFull } from './processor.js';
 import { DEFAULT_MODEL_ID, ModelPricing, freeEncoder, getEffectiveInputCostPerMillion, getModelPricing, validateModelName, TOKENIZER_ENCODING } from './tokenizer.js';
 import { loadConfigFile } from './config.js';
@@ -96,6 +96,11 @@ async function main(): Promise<void> {
     : [];
   const configIgnorePatterns = configFile?.ignore || [];
   const customIgnorePatterns = [...configIgnorePatterns, ...cliIgnorePatterns];
+  const ignoreRuleInputs: IgnoreRuleInput[] = [
+    ...configIgnorePatterns.map(pattern => ({ source: 'config' as const, pattern })),
+    ...cliIgnorePatterns.map(pattern => ({ source: 'cli' as const, pattern })),
+  ];
+  const ignoreAuditCollector: IgnoreAuditCollector = { ruleInputs: ignoreRuleInputs };
 
   // Resolve active output format (CLI flag > config file > 'markdown')
   const format: OutputFormat = options.format || configFile?.format || 'markdown';
@@ -157,7 +162,9 @@ async function main(): Promise<void> {
       skippedFiles,
       outputFilePath,
       manifestFilePath,
-      maxTotalSizeBytes
+      maxTotalSizeBytes,
+      undefined,
+      ignoreAuditCollector
     );
 
     if (validatedFiles.length === 0) {
@@ -240,6 +247,7 @@ async function main(): Promise<void> {
           maxFileSizeMb,
           maxTotalSizeMb,
           candidateFilesCount: validatedFiles.length,
+          ignoreAudit: ignoreAuditCollector.report,
         });
         fs.writeFileSync(manifestFilePath, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
         console.log(chalk.green(`✓ Manifest written to ${manifestPath}`));
@@ -311,6 +319,7 @@ async function main(): Promise<void> {
         maxTotalSizeMb,
         rawOutput: result.output,
         candidateFilesCount: validatedFiles.length,
+        ignoreAudit: ignoreAuditCollector.report,
       });
       fs.writeFileSync(manifestFilePath, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
       if (options.output) {

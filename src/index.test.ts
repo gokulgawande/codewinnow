@@ -1068,14 +1068,18 @@ describe('Workstream E: Structured JSON Manifest Report', () => {
       rawOutput: 'full context output',
     });
 
-    expect(manifest.schemaVersion).toBe('1.1.0');
+    expect(manifest.schemaVersion).toBe('1.2.0');
     expect(manifest.tool.name).toBe('codewinnow');
     expect(manifest.tokenAccounting.tokenizer).toBe(TOKENIZER_ENCODING);
+    expect(manifest.tokenAccounting.contentTokensSum).toBeGreaterThanOrEqual(0);
+    expect(typeof manifest.tokenAccounting.framingOverheadTokens).toBe('number');
     expect(manifest.files.length).toBe(1);
     expect(manifest.files[0].path).toBe('src/app.ts');
     expect(manifest.files[0].sha256).toBe('sha123');
     expect(manifest.exclusions.countsByReason['sensitive-file']).toBe(1);
     expect(manifest.exclusions.items[0].path).toBe('.env');
+    expect(manifest.exclusionBreakdown.mandatorySensitive.count).toBe(1);
+    expect(manifest.exclusionBreakdown.scanner.count).toBe(0);
     expect(manifest.artifact.sha256).toBeDefined();
   });
 });
@@ -1849,18 +1853,23 @@ describe('User-Defined Privacy Exclusions (Issue 3)', () => {
   });
 });
 
-describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0)', () => {
-  it('validates 1.0.0 and 1.1.0 manifests under new schema while verifying v0.1.0 strict schema rejects test-intent-match', () => {
+describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0 vs 1.2.0)', () => {
+  it('validates 1.0.0, 1.1.0, and 1.2.0 manifests under Ajv strict mode while enforcing conditional 1.2.0 requirements and older-schema rejections', () => {
     const newSchema = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'schemas/manifest-v1.json'), 'utf-8'));
-    const oldSchema = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src/__fixtures__/manifest-v1.0.0.schema.json'), 'utf-8'));
+    const v110Schema = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src/__fixtures__/manifest-v1.1.0.schema.json'), 'utf-8'));
+    const v100Schema = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src/__fixtures__/manifest-v1.0.0.schema.json'), 'utf-8'));
 
-    const ajvNew = new Ajv({ strict: false });
+    const ajvNew = new Ajv({ strict: true, allErrors: true });
     addFormats(ajvNew);
     const validateNew = ajvNew.compile(newSchema);
 
-    const ajvOld = new Ajv({ strict: false });
-    addFormats(ajvOld);
-    const validateOld = ajvOld.compile(oldSchema);
+    const ajvV110 = new Ajv({ strict: true, allErrors: true });
+    addFormats(ajvV110);
+    const validateV110 = ajvV110.compile(v110Schema);
+
+    const ajvV100 = new Ajv({ strict: true, allErrors: true });
+    addFormats(ajvV100);
+    const validateV100 = ajvV100.compile(v100Schema);
 
     const base = {
       $schema: 'https://raw.githubusercontent.com/gokulgawande/codewinnow/main/schemas/manifest-v1.json',
@@ -1902,11 +1911,74 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0)', () => {
       },
     };
 
+    const v120Manifest = {
+      ...base,
+      schemaVersion: '1.2.0',
+      tokenAccounting: {
+        ...base.tokenAccounting,
+        contentTokensSum: 80,
+        framingOverheadTokens: 20,
+      },
+      exclusionBreakdown: {
+        scanner: { count: 0, countsByReason: {}, items: [] },
+        mandatorySensitive: { count: 0, items: [] },
+        userIgnoreRules: { activeRuleCount: 0, postTraversalExcludedCount: 0, rules: [] },
+        repositoryIgnore: { respectGitignore: true, excludedCount: 0 },
+      },
+      selection: {
+        selectionMode: 'task-aware',
+        algorithmVersion: '1.2.0',
+        taskQueryHash: 'c'.repeat(64),
+        candidateCount: 1,
+        selectedCount: 1,
+        omittedCount: 0,
+        prefixHaltedAt: null,
+        decisions: [{
+          path: 'tests/test_a.py',
+          rank: 1,
+          score: 10,
+          lexicalScore: 10,
+          graphBoost: 0,
+          relationshipKind: 'primary-implementation',
+          reasons: ['content-term-match', 'test-intent-match'],
+          estimatedFileTokens: 25,
+          utilityDensity: 2.0,
+          availableBudgetAtEvaluation: null,
+          marginalPacketTokens: null,
+          fitted: true,
+        }],
+        omissions: [],
+      },
+    };
+
     expect(validateNew(v100Manifest)).toBe(true);
     expect(validateNew(v110Manifest)).toBe(true);
-    expect(validateOld(v110Manifest)).toBe(false);
+    expect(validateNew(v120Manifest)).toBe(true);
+    expect(validateV100(v110Manifest)).toBe(false);
+    expect(validateV100(v120Manifest)).toBe(false);
+    expect(validateV110(v120Manifest)).toBe(false);
 
-    // Generated manifests emit schemaVersion 1.1.0 and algorithmVersion 1.1.0
+    // Negative conditional 1.2.0 checks
+    const missingBreakdown = { ...v120Manifest };
+    delete (missingBreakdown as any).exclusionBreakdown;
+    expect(validateNew(missingBreakdown)).toBe(false);
+
+    const missingFraming = {
+      ...v120Manifest,
+      tokenAccounting: { ...base.tokenAccounting },
+    };
+    expect(validateNew(missingFraming)).toBe(false);
+
+    const missingOmissions = {
+      ...v120Manifest,
+      selection: {
+        ...v120Manifest.selection,
+      },
+    };
+    delete (missingOmissions.selection as any).omissions;
+    expect(validateNew(missingOmissions)).toBe(false);
+
+    // Generated manifests emit schemaVersion 1.2.0 and algorithmVersion 1.2.0
     const generated = buildManifest({
       result: processFull(
         [{ path: 'src/a.ts', content: 'export const a = 1;\n', tokens: 6, bytes: 20, sha256: 'd'.repeat(64) }],
@@ -1919,12 +1991,12 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0)', () => {
       maxTotalSizeMb: 50,
       candidateFilesCount: 1,
     });
-    expect(generated.schemaVersion).toBe('1.1.0');
+    expect(generated.schemaVersion).toBe('1.2.0');
     expect(generated.tool.version).toBe('0.2.0');
     expect(validateNew(generated)).toBe(true);
   });
 
-  it('enforces version consistency across package.json, manifest tool.version, schemaVersion 1.1.0, and algorithmVersion 1.1.0', () => {
+  it('enforces version consistency across package.json, manifest tool.version, schemaVersion 1.2.0, and algorithmVersion 1.2.0', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'));
     expect(pkg.version).toBe('0.2.0');
 
@@ -1941,12 +2013,210 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0)', () => {
       candidateFilesCount: 1,
     });
     expect(generated.tool.version).toBe(pkg.version);
-    expect(generated.schemaVersion).toBe('1.1.0');
+    expect(generated.schemaVersion).toBe('1.2.0');
 
     const sel = selectTaskFiles(
       [{ relativePath: 'src/a.ts', content: 'export const alphaToken = 1;\n', bytes: 28, redacted: false }],
       'update alphaToken'
     );
-    expect(sel.metadata.algorithmVersion).toBe('1.1.0');
+    expect(sel.metadata.algorithmVersion).toBe('1.2.0');
+  });
+
+  it('satisfies the 10-check Privacy Test Matrix including zero-traversal hashed rule auditing', async () => {
+    const { hashIgnorePattern } = await import('../src/file-utils.js');
+    const matrixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-privacy-matrix-'));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-privacy-outside-'));
+    try {
+      fs.mkdirSync(path.join(matrixDir, 'personas/test-user'), { recursive: true });
+      fs.mkdirSync(path.join(matrixDir, 'vault'), { recursive: true });
+      fs.mkdirSync(path.join(matrixDir, 'certs'), { recursive: true });
+      fs.mkdirSync(path.join(matrixDir, 'pkg'), { recursive: true });
+      fs.mkdirSync(path.join(matrixDir, 'dist'), { recursive: true });
+      fs.mkdirSync(path.join(matrixDir, 'packages/a/dist'), { recursive: true });
+      fs.mkdirSync(path.join(matrixDir, 'src'), { recursive: true });
+
+      fs.writeFileSync(path.join(matrixDir, 'personas/test-user/.env'), 'PRIVATE_ENV=1\n');
+      fs.writeFileSync(path.join(matrixDir, 'personas/test-user/id_rsa.pem'), 'PRIVATE_PEM\n');
+      fs.writeFileSync(path.join(matrixDir, 'personas/test-user/public.md'), 'PUBLIC_NOTE\n');
+      fs.writeFileSync(path.join(matrixDir, 'vault/secret.txt'), 'VAULT_SECRET\n');
+      fs.writeFileSync(path.join(matrixDir, '.env'), 'ROOT_ENV=1\n');
+      fs.writeFileSync(path.join(matrixDir, 'certs/tls.pem'), 'TLS_PEM\n');
+      fs.writeFileSync(path.join(matrixDir, '.gitignore'), 'gitignored.txt\n');
+      fs.writeFileSync(path.join(matrixDir, 'gitignored.txt'), 'GITIGNORED\n');
+      fs.writeFileSync(path.join(matrixDir, 'pkg/.gitignore'), 'nested-ignored.txt\n');
+      fs.writeFileSync(path.join(matrixDir, 'pkg/nested-ignored.txt'), 'NESTED_IGNORED\n');
+      fs.writeFileSync(path.join(matrixDir, 'pkg/app.ts'), 'export const pkgApp = 1;\n');
+      fs.writeFileSync(path.join(matrixDir, 'dist/bundle.js'), 'export const b = 1;\n');
+      fs.writeFileSync(path.join(matrixDir, 'packages/a/dist/.gitignore'), 'local-drop.txt\n');
+      fs.writeFileSync(path.join(matrixDir, 'packages/a/dist/local-drop.txt'), 'DROP\n');
+      fs.writeFileSync(path.join(matrixDir, 'packages/a/dist/keep.js'), 'export const k = 1;\n');
+      const syntheticAwsKey = ['AKIA', '1234567890ABCDEF'].join('');
+      fs.writeFileSync(path.join(matrixDir, 'src/selected_target.ts'), `export function selectedTarget() { return 1; }\n`);
+      fs.writeFileSync(path.join(matrixDir, 'src/omitted_secret.ts'), `export const unrelated = "${syntheticAwsKey}";\n`);
+      const outFile = path.join(matrixDir, 'out.md');
+      const manFile = path.join(matrixDir, 'manifest.json');
+      fs.writeFileSync(outFile, 'OLD_OUTPUT\n');
+      fs.writeFileSync(manFile, '{}\n');
+      fs.writeFileSync(path.join(outsideDir, 'secret.env'), 'OUTSIDE_ENV=1\n');
+      try {
+        fs.symlinkSync(path.join(outsideDir, 'secret.env'), path.join(matrixDir, 'escape-link.txt'));
+      } catch {}
+
+      // Checks 1, 5, 6, 7, 8, 9, 10: positive zero-traversal rule + hashed audit + redaction scoping + raw task privacy
+      const skipped1: any[] = [];
+      const collector1: any = {
+        ruleInputs: [
+          { source: 'cli', pattern: 'personas/test-user/**' },
+          { source: 'cli', pattern: '__*' },
+          { source: 'cli', pattern: '*probe*' },
+          { source: 'cli', pattern: '/dist/**' },
+        ],
+      };
+      const files1 = await getFiles(
+        matrixDir,
+        collector1.ruleInputs.map((r: any) => r.pattern),
+        true,
+        10 * 1024 * 1024,
+        skipped1,
+        outFile,
+        manFile,
+        50 * 1024 * 1024,
+        undefined,
+        collector1
+      );
+      const paths1 = files1.map(f => f.relativePath);
+      expect(paths1).not.toContain('personas/test-user/.env');
+      expect(paths1).not.toContain('personas/test-user/id_rsa.pem');
+      expect(paths1).not.toContain('pkg/nested-ignored.txt');
+      expect(paths1).not.toContain('dist/bundle.js');
+      expect(paths1).not.toContain('packages/a/dist/local-drop.txt');
+      expect(paths1).toContain('packages/a/dist/keep.js');
+      expect(skipped1.some(s => s.path.includes('personas/test-user'))).toBe(false);
+      expect(skipped1.some(s => s.path === 'out.md' && s.reason === 'output-file-excluded')).toBe(true);
+      expect(skipped1.some(s => s.path === 'manifest.json' && s.reason === 'manifest-file-excluded')).toBe(true);
+      if (fs.existsSync(path.join(matrixDir, 'escape-link.txt'))) {
+        expect(skipped1.some(s => s.path === 'escape-link.txt' && s.reason === 'symlink-outside-root')).toBe(true);
+      }
+
+      const rawTask = 'Refactor selectedTarget without leaking raw query prompt';
+      const sel = selectTaskFiles(files1, rawTask);
+      const secSummary = sel.selectedFiles.reduce(
+        (acc, f) => {
+          if (f.redacted) acc.redactedFiles.push(f.relativePath);
+          return acc;
+        },
+        { totalRedactions: 0, redactionsByRule: {} as Record<string, number>, redactedFiles: [] as string[] }
+      );
+      const full1 = processFull(await readFiles(matrixDir, sel.selectedFiles), 'markdown', 'gpt-6.2-sol', undefined, secSummary, sel.metadata);
+      const man1 = buildManifest({
+        result: full1,
+        targetDir: '.',
+        skippedFiles: skipped1,
+        maxFileSizeMb: 10,
+        maxTotalSizeMb: 50,
+        rawOutput: full1.output,
+        candidateFilesCount: files1.length,
+        ignoreAudit: collector1.report,
+      });
+
+      // Hashed rule auditing & accurate prunedAtTraversal flags
+      expect(man1.exclusionBreakdown.userIgnoreRules.activeRuleCount).toBe(4);
+      expect(man1.exclusionBreakdown.userIgnoreRules.rules[0].patternSha256).toBe(hashIgnorePattern('personas/test-user/**'));
+      expect(man1.exclusionBreakdown.userIgnoreRules.rules[0].prunedAtTraversal).toBe(true);
+      expect(man1.exclusionBreakdown.userIgnoreRules.rules[1].prunedAtTraversal).toBe(false); // __* wildcard
+      expect(man1.exclusionBreakdown.userIgnoreRules.rules[2].prunedAtTraversal).toBe(false); // *probe* wildcard
+      expect(man1.exclusionBreakdown.userIgnoreRules.rules[3].prunedAtTraversal).toBe(true);  // /dist/** subtree
+      expect(man1.exclusionBreakdown.repositoryIgnore.excludedCount).toBeGreaterThanOrEqual(3);
+      expect(man1.exclusionBreakdown.mandatorySensitive.items.some(i => i.path === '.env')).toBe(true);
+      expect(man1.exclusionBreakdown.mandatorySensitive.items.some(i => i.path === 'certs/tls.pem')).toBe(true);
+      expect(man1.security.redactionCount).toBe(0);
+      const serialized = JSON.stringify(man1);
+      expect(serialized).not.toContain('personas/test-user');
+      expect(serialized).not.toContain(rawTask);
+
+      // Checks 2 & 3: config ignore + CLI negation re-includes public.md, cannot bypass .env
+      const skipped2: any[] = [];
+      const collector2: any = {
+        ruleInputs: [
+          { source: 'config', pattern: 'personas/test-user/**' },
+          { source: 'cli', pattern: '!personas/test-user/public.md' },
+          { source: 'cli', pattern: '!personas/test-user/.env' },
+        ],
+      };
+      const files2 = await getFiles(
+        matrixDir,
+        collector2.ruleInputs.map((r: any) => r.pattern),
+        true,
+        10 * 1024 * 1024,
+        skipped2,
+        outFile,
+        manFile,
+        50 * 1024 * 1024,
+        undefined,
+        collector2
+      );
+      expect(files2.map(f => f.relativePath)).toContain('personas/test-user/public.md');
+      expect(files2.map(f => f.relativePath)).not.toContain('personas/test-user/.env');
+      expect(skipped2.some(s => s.path === 'personas/test-user/.env' && s.reason === 'sensitive-file')).toBe(true);
+      expect(collector2.report.userIgnoreRules.rules[0].prunedAtTraversal).toBe(false);
+      expect(collector2.report.userIgnoreRules.rules[0].source).toBe('config');
+      expect(collector2.report.userIgnoreRules.rules[1].source).toBe('cli');
+      expect(collector2.report.userIgnoreRules.rules[1].isNegation).toBe(true);
+      expect(collector2.report.userIgnoreRules.rules[1].postTraversalMatchedCount).toBeGreaterThanOrEqual(1);
+
+      // Check 4: --no-gitignore disables .gitignore but preserves vault/** pruning and mandatory sensitive protection
+      const skipped4: any[] = [];
+      const collector4: any = { ruleInputs: [{ source: 'cli', pattern: 'vault/**' }] };
+      const files4 = await getFiles(
+        matrixDir,
+        ['vault/**'],
+        false,
+        10 * 1024 * 1024,
+        skipped4,
+        outFile,
+        manFile,
+        50 * 1024 * 1024,
+        undefined,
+        collector4
+      );
+      expect(files4.map(f => f.relativePath)).toContain('gitignored.txt');
+      expect(files4.map(f => f.relativePath)).not.toContain('vault/secret.txt');
+      expect(files4.map(f => f.relativePath)).not.toContain('.env');
+      expect(files4.map(f => f.relativePath)).not.toContain('certs/tls.pem');
+      expect(collector4.report.repositoryIgnore.respectGitignore).toBe(false);
+      expect(collector4.report.repositoryIgnore.excludedCount).toBe(0);
+      expect(skipped4.some(s => s.path === '.env' && s.reason === 'sensitive-file')).toBe(true);
+      expect(skipped4.some(s => s.path === 'certs/tls.pem' && s.reason === 'sensitive-file')).toBe(true);
+
+      // Verify unanchored dir pattern ("vault") and comment-only pattern ("# comment") audit accurately
+      const skipped5: any[] = [];
+      const collector5: any = {
+        ruleInputs: [
+          { source: 'cli', pattern: '# ignored comment' },
+          { source: 'cli', pattern: 'vault' },
+          { source: 'cli', pattern: '*.pem' },
+        ],
+      };
+      const files5 = await getFiles(
+        matrixDir,
+        collector5.ruleInputs.map((r: any) => r.pattern),
+        false,
+        10 * 1024 * 1024,
+        skipped5,
+        outFile,
+        manFile,
+        50 * 1024 * 1024,
+        undefined,
+        collector5
+      );
+      expect(files5.map(f => f.relativePath)).not.toContain('vault/secret.txt');
+      expect(collector5.report.userIgnoreRules.activeRuleCount).toBe(2); // comment excluded
+      expect(collector5.report.userIgnoreRules.rules[0].prunedAtTraversal).toBe(true);
+      expect(collector5.report.userIgnoreRules.rules[0].postTraversalMatchedCount).toBe(0);
+      expect(collector5.report.userIgnoreRules.rules[1].prunedAtTraversal).toBe(false); // *.pem wildcard
+    } finally {
+      fs.rmSync(matrixDir, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });

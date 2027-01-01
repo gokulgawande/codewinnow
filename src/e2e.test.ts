@@ -317,9 +317,10 @@ describe('CodeWinnow E2E CLI Tests', () => {
     expect(fs.existsSync(manifestPath)).toBe(true);
 
     const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-    expect(parsed.schemaVersion).toBe('1.1.0');
+    expect(parsed.schemaVersion).toBe('1.2.0');
     expect(parsed.tool.name).toBe('codewinnow');
     expect(parsed.tokenAccounting.tokenizer).toBe('cl100k_base');
+    expect(parsed.exclusionBreakdown).toBeDefined();
     expect(Array.isArray(parsed.files)).toBe(true);
     expect(parsed.exclusions).toBeDefined();
 
@@ -411,7 +412,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
       expect(fs.existsSync(path.join(consumerDir, 'manifest.json'))).toBe(true);
 
       const manifestContent = JSON.parse(fs.readFileSync(path.join(consumerDir, 'manifest.json'), 'utf-8'));
-      expect(manifestContent.schemaVersion).toBe('1.1.0');
+      expect(manifestContent.schemaVersion).toBe('1.2.0');
       expect(manifestContent.tool.name).toBe('codewinnow');
       expect(manifestContent.artifact.sha256).toMatch(/^[a-f0-9]{64}$/);
     } finally {
@@ -468,10 +469,12 @@ describe('CodeWinnow E2E CLI Tests', () => {
       const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
       expect(manifest.selection).toBeDefined();
       expect(manifest.selection.selectionMode).toBe('task-aware');
-      expect(manifest.selection.algorithmVersion).toBe('1.1.0');
+      expect(manifest.selection.algorithmVersion).toBe('1.2.0');
       expect(manifest.selection.taskQueryHash).toMatch(/^[a-f0-9]{64}$/);
       expect(manifest.selection.candidateCount).toBeGreaterThanOrEqual(3);
       expect(manifest.selection.selectedCount).toBeGreaterThan(0);
+      expect(manifest.selection.omittedCount).toBe(manifest.selection.omissions.length);
+      expect(manifest.selection.selectedCount + manifest.selection.omittedCount).toBe(manifest.selection.candidateCount);
 
       const selectedPaths = manifest.selection.decisions.map((d: any) => d.path);
       expect(selectedPaths).toContain('crypto.ts');
@@ -492,6 +495,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
       expect(result.status).toBe(0);
       expect(result.stderr).toContain('Task-Aware Context Selection Explanation');
       expect(result.stderr).toContain('Selected Files and Deterministic Reasons:');
+      expect(result.stderr).toContain('Omitted Candidates Summary:');
       expect(result.stderr).toContain('crypto.ts');
       expect(result.stdout).not.toContain('Task-Aware Context Selection Explanation');
       expect(result.stdout).toContain('Dry Run Summary');
@@ -633,10 +637,14 @@ describe('CodeWinnow E2E CLI Tests', () => {
       expect(manifest.metrics.includedFilesCount).toBe(manifest.files.length);
       expect(manifest.selection.selectedCount).toBe(manifest.files.length);
       // Only root .env is recorded as sensitive-file; ignored personas/test-user/.env and key.pem do NOT leak
-      expect(manifest.schemaVersion).toBe('1.1.0');
+      expect(manifest.schemaVersion).toBe('1.2.0');
       expect(manifest.metrics.excludedFilesCount).toBe(manifest.exclusions.items.length);
       expect(manifest.exclusions.countsByReason['sensitive-file']).toBe(1);
       expect(manifest.exclusions.items).toEqual([{ path: '.env', reason: 'sensitive-file' }]);
+      expect(manifest.exclusionBreakdown.mandatorySensitive.items).toEqual([{ path: '.env', reason: 'sensitive-file' }]);
+      expect(manifest.exclusionBreakdown.userIgnoreRules.activeRuleCount).toBe(3);
+      expect(manifest.exclusionBreakdown.userIgnoreRules.rules.every((r: any) => r.prunedAtTraversal === true)).toBe(true);
+      expect(JSON.stringify(manifest)).not.toContain('personas/test-user');
 
       fs.unlinkSync(outPath);
       fs.unlinkSync(manifestPath);

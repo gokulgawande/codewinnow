@@ -1,0 +1,58 @@
+{
+  "caseId": "ts-ledger-reconciler",
+  "ecosystem": "ts-js",
+  "split": "dev",
+  "taskQuery": "Fix deterministic postedAt timestamp tie-break in reconcileLedgerEntries and add focused regression tests.",
+  "cliOptions": {
+    "format": "markdown",
+    "ignore": ["personas/test-user/**"],
+    "respectGitignore": true
+  },
+  "plantedFiles": {
+    ".env": "SYNTHETIC_ROOT_TOKEN=placeholder\n",
+    "personas/test-user/.env": "SYNTHETIC_PRIVATE_TOKEN=placeholder\n",
+    "personas/test-user/notes.md": "SYNTHETIC_PRIVATE_NOTE reconcileLedgerEntries\n"
+  },
+  "expectedEdges": [
+    { "from": "src/reconciler/index.ts", "to": "src/types.ts", "edgeKind": "ts-relative" },
+    { "from": "tests/reconciler.test.ts", "to": "src/reconciler/index.ts", "edgeKind": "ts-relative" },
+    { "from": "tests/reconciler.test.ts", "to": "src/types.ts", "edgeKind": "ts-relative" },
+    { "from": "src/cli.ts", "to": "src/reconciler/index.ts", "edgeKind": "ts-relative" },
+    { "from": "src/cli.ts", "to": "src/modules/reports.ts", "edgeKind": "ts-relative" },
+    { "from": "src/cli.ts", "to": "src/modules/alerts.ts", "edgeKind": "ts-relative" },
+    { "from": "src/cli.ts", "to": "src/modules/exports.ts", "edgeKind": "ts-relative" },
+    { "from": "src/cli.ts", "to": "src/modules/imports.ts", "edgeKind": "ts-relative" },
+    { "from": "src/cli.ts", "to": "src/modules/archiving.ts", "edgeKind": "ts-relative" },
+    { "from": "src/cli.ts", "to": "src/modules/audit.ts", "edgeKind": "ts-relative" },
+    { "from": "tests/billing.test.ts", "to": "src/unrelated-billing.ts", "edgeKind": "ts-relative" }
+  ],
+  "forbiddenEdges": [
+    { "from": "tests/billing.test.ts", "to": "src/reconciler/index.ts", "reason": "Unrelated billing test does not import reconciler" },
+    { "from": "src/unrelated-billing.ts", "to": "src/types.ts", "reason": "Unrelated billing module has no local imports" },
+    { "from": "README.md", "to": "src/reconciler/index.ts", "reason": "Markdown documentation must never produce code import edges" }
+  ],
+  "mustInclude": [
+    "src/reconciler/index.ts",
+    "tests/reconciler.test.ts"
+  ],
+  "shouldInclude": [
+    "src/types.ts"
+  ],
+  "mustOmitDistractors": [
+    "src/unrelated-billing.ts",
+    "tests/billing.test.ts",
+    "src/modules/reports.ts",
+    "src/modules/alerts.ts",
+    "src/modules/exports.ts",
+    "src/modules/imports.ts",
+    "src/modules/archiving.ts",
+    "src/modules/audit.ts",
+    "README.md"
+  ],
+  "mustExcludePrivacy": [
+    ".env",
+    "personas/test-user/.env",
+    "personas/test-user/notes.md"
+  ],
+  "budgetLadder": [300, 620, 1200]
+}
