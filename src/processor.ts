@@ -54,6 +54,16 @@ export function generateXml(files: FileInfo[]): string {
 }
 
 /**
+ * Format a single file in either markdown or xml format.
+ */
+export function formatSingleFile(file: FileInfo, format: OutputFormat = 'markdown', index: number = 0): string {
+  if (format === 'xml') {
+    return formatFileXml(file, index);
+  }
+  return formatFile(file);
+}
+
+/**
  * Generate output according to chosen format ('markdown' | 'xml')
  */
 export function generateOutput(files: FileInfo[], format: OutputFormat = 'markdown'): string {
@@ -61,6 +71,27 @@ export function generateOutput(files: FileInfo[], format: OutputFormat = 'markdo
     return generateXml(files);
   }
   return generateMarkdown(files);
+}
+
+/**
+ * Independently verify serialized packet byte length, cl100k_base token count,
+ * and optional hard output-token ceiling.
+ */
+export function verifyPacketBudgetInvariants(
+  output: string,
+  outputBytes: number,
+  totalTokens: number,
+  maxOutputTokens?: number
+): boolean {
+  const actualBytes = Buffer.byteLength(output, 'utf-8');
+  if (actualBytes !== outputBytes) {
+    throw new Error(`Packet byte-count invariant violated: expected ${outputBytes}, got ${actualBytes}`);
+  }
+  const actualTokens = countTokens(output);
+  if (actualTokens !== totalTokens) {
+    throw new Error(`Packet token-count invariant violated: expected ${totalTokens}, got ${actualTokens}`);
+  }
+  return maxOutputTokens !== undefined ? totalTokens <= maxOutputTokens : true;
 }
 
 /**
@@ -126,14 +157,18 @@ export function processDryRun(
   const pricing = getModelPricing(model);
   
   const aggregateInputBytes = enrichedFiles.reduce((acc, f) => acc + f.bytes, 0);
+  const contentTokensSum = enrichedFiles.reduce((acc, f) => acc + f.tokens, 0);
+  const framingOverheadTokens = totalTokens - contentTokensSum;
   const outputBytes = Buffer.byteLength(output, 'utf-8');
-  const budgetSatisfied = maxOutputTokens ? totalTokens <= maxOutputTokens : true;
+  const budgetSatisfied = verifyPacketBudgetInvariants(output, outputBytes, totalTokens, maxOutputTokens);
 
   const secSummary = security || buildSecuritySummary(enrichedFiles);
 
   return {
     files: enrichedFiles,
     totalTokens,
+    contentTokensSum,
+    framingOverheadTokens,
     estimatedCost,
     modelId: pricing ? pricing.id : model,
     modelName: pricing ? pricing.name : model,
@@ -167,8 +202,10 @@ export function processFull(
   const pricing = getModelPricing(model);
 
   const aggregateInputBytes = enrichedFiles.reduce((acc, f) => acc + f.bytes, 0);
+  const contentTokensSum = enrichedFiles.reduce((acc, f) => acc + f.tokens, 0);
+  const framingOverheadTokens = totalTokens - contentTokensSum;
   const outputBytes = Buffer.byteLength(output, 'utf-8');
-  const budgetSatisfied = maxOutputTokens ? totalTokens <= maxOutputTokens : true;
+  const budgetSatisfied = verifyPacketBudgetInvariants(output, outputBytes, totalTokens, maxOutputTokens);
 
   const secSummary = security || buildSecuritySummary(enrichedFiles);
 
@@ -176,6 +213,8 @@ export function processFull(
     output,
     markdown: output, // Alias for backward compatibility
     totalTokens,
+    contentTokensSum,
+    framingOverheadTokens,
     estimatedCost,
     format,
     modelId: pricing ? pricing.id : model,

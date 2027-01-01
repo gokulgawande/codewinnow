@@ -7,11 +7,45 @@ import {
   SelectionReasonCode,
   FileSelectionDecision,
   ManifestSelectionMetadata,
+  DependencyEdgeSummary,
+  GraphEdgeKind,
+  OmittedFileDecision,
+  OmissionReasonCode,
+  RelationshipKind,
 } from './types.js';
 import { countTokens } from './tokenizer.js';
-import { generateOutput } from './processor.js';
+import { formatSingleFile, generateOutput } from './processor.js';
+import {
+  LocalDependencyGraph,
+  PythonImportRef,
+  buildLocalDependencyGraph,
+  makeEdgeKey,
+  parsePythonImports,
+  stripPythonCommentsAndStrings,
+} from './graph/index.js';
 
-export type { SelectionReasonCode, FileSelectionDecision, ManifestSelectionMetadata };
+export type {
+  SelectionReasonCode,
+  FileSelectionDecision,
+  ManifestSelectionMetadata,
+  DependencyEdgeSummary,
+  GraphEdgeKind,
+  OmittedFileDecision,
+  OmissionReasonCode,
+  RelationshipKind,
+  LocalDependencyGraph,
+  PythonImportRef,
+};
+export { buildLocalDependencyGraph, parsePythonImports, stripPythonCommentsAndStrings };
+
+/**
+ * Locale-independent code-unit path comparator for reproducible cross-platform ordering.
+ */
+export function comparePaths(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
 
 export interface SelectorOptions {
   maxOutputTokens?: number;
@@ -29,7 +63,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.1.0';
+export const ALGORITHM_VERSION = '1.2.0';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -54,6 +88,9 @@ export const WEIGHT_TEST_DISCOUNT = 0.12;
 
 /** Score discount applied to relevant test files when task explicitly requests tests/regression coverage */
 export const WEIGHT_TEST_DISCOUNT_WITH_INTENT = 0.65;
+
+/** Bounded affinity multiplier for 1-hop seed-coupled regression tests when task explicitly requests tests */
+export const WEIGHT_DIRECT_TEST_SEED_COUPLED = 0.85;
 
 /** Content body weight for test files when task explicitly requests tests/regression coverage */
 export const WEIGHT_TEST_CONTENT_WITH_INTENT = 0.75;
@@ -330,604 +367,6 @@ export function hashTaskDescription(taskDescription: string): string {
 }
 
 // ============================================================================
-// Local Dependency Graph
-// ============================================================================
-
-export interface LocalDependencyGraph {
-  imports: Map<string, Set<string>>;
-  importedBy: Map<string, Set<string>>;
-}
-
-/**
- * Resolves a relative import specifier from a source file against the known repository files.
- */
-function resolveRelativeImport(fromPath: string, specifier: string, fileSet: Set<string>): string | null {
-  if (!specifier.startsWith('.')) {
-    return null; // Ignore external/bare package imports
-  }
-
-  const fromDir = path.posix.dirname(fromPath);
-  const normalized = path.posix.normalize(path.posix.join(fromDir, specifier));
-
-  // 1. Direct match
-  if (fileSet.has(normalized)) {
-    return normalized;
-  }
-
-  // 2. TypeScript/JavaScript extension mapping
-  const ext = path.posix.extname(normalized);
-  const baseWithoutExt = ext ? normalized.slice(0, -ext.length) : normalized;
-
-  const candidateExtensions = ['.ts', '.tsx', '.js', '.jsx', '.json', '.mjs', '.cjs'];
-  for (const cExt of candidateExtensions) {
-    const candidate = baseWithoutExt + cExt;
-    if (fileSet.has(candidate)) {
-      return candidate;
-    }
-  }
-
-  // 3. Index file resolution
-  const candidateIndexFiles = [
-    `${normalized}/index.ts`,
-    `${normalized}/index.tsx`,
-    `${normalized}/index.js`,
-    `${normalized}/index.jsx`,
-  ];
-  for (const idxCandidate of candidateIndexFiles) {
-    if (fileSet.has(idxCandidate)) {
-      return idxCandidate;
-    }
-  }
-
-  return null;
-}
-
-export interface PythonImportRef {
-  level: number;
-  module: string | null;
-  importedNames: string[];
-}
-
-/**
- * Strips Python comments (# ...) and string literals (', ", ''', """, and PEP 701 f-strings)
- * while preserving newline characters so import-like text in comments or strings
- * never produces false dependency edges and nested f-string expressions never leak
- * unbalanced parentheses or quotes into the import parser.
- */
-export function stripPythonCommentsAndStrings(source: string): string {
-  const MAX_FSTRING_DEPTH = 32;
-  const VALID_PREFIXES = new Set(['r', 'u', 'b', 'f', 'fr', 'rf', 'br', 'rb']);
-  const out: string[] = [];
-  const len = source.length;
-  let i = 0;
-
-  interface StringStartMatch {
-    prefixLen: number;
-    quote: string;
-    isTriple: boolean;
-    isFString: boolean;
-  }
-
-  function matchStringStart(idx: number): StringStartMatch | null {
-    for (const prefixLen of [2, 1, 0]) {
-      if (idx + prefixLen >= len) continue;
-      if (prefixLen > 0) {
-        if (idx > 0 && /[A-Za-z0-9_]/.test(source[idx - 1])) {
-          continue;
-        }
-        const prefix = source.slice(idx, idx + prefixLen).toLowerCase();
-        if (!VALID_PREFIXES.has(prefix)) continue;
-      }
-      const qIdx = idx + prefixLen;
-      const ch = source[qIdx];
-      if (ch !== '"' && ch !== "'") continue;
-      const isTriple = source[qIdx + 1] === ch && source[qIdx + 2] === ch;
-      const isFString = prefixLen > 0 && /[fF]/.test(source.slice(idx, qIdx));
-      return { prefixLen, quote: ch, isTriple, isFString };
-    }
-    return null;
-  }
-
-  function consumePlainString(quoteChar: string, isTriple: boolean): void {
-    i += isTriple ? 3 : 1;
-    while (i < len) {
-      if (!isTriple && source[i] === '\n') {
-        return;
-      }
-      if (source[i] === '\\') {
-        if (source[i + 1] === '\r' && source[i + 2] === '\n') {
-          out.push('\n');
-          i += 3;
-        } else if (source[i + 1] === '\n') {
-          out.push('\n');
-          i += 2;
-        } else if (i + 1 < len) {
-          i += 2;
-        } else {
-          i++;
-        }
-        continue;
-      }
-      if (isTriple) {
-        if (source[i] === quoteChar && source[i + 1] === quoteChar && source[i + 2] === quoteChar) {
-          i += 3;
-          return;
-        }
-        if (source[i] === '\n') {
-          out.push('\n');
-        }
-        i++;
-      } else {
-        if (source[i] === quoteChar) {
-          i += 1;
-          return;
-        }
-        i++;
-      }
-    }
-  }
-
-  function consumeFStringExpr(
-    outerIsTriple: boolean,
-    depth: number,
-    onNewline?: (idx: number, outLen: number) => void
-  ): boolean {
-    let braceDepth = 1;
-    let parenDepth = 0;
-    let bracketDepth = 0;
-    let inFormatSpec = false;
-
-    while (i < len && braceDepth > 0) {
-      if (source[i] === '\n') {
-        onNewline?.(i, out.length);
-        out.push('\n');
-        i++;
-        continue;
-      }
-      if (inFormatSpec) {
-        if (source[i] === '{') {
-          i++;
-          if (depth < MAX_FSTRING_DEPTH) {
-            if (!consumeFStringExpr(outerIsTriple, depth + 1, onNewline)) {
-              return false;
-            }
-          }
-          continue;
-        }
-        if (source[i] === '}') {
-          braceDepth--;
-          i++;
-          continue;
-        }
-        i++;
-        continue;
-      }
-
-      if (source[i] === '#') {
-        while (i < len && source[i] !== '\n') {
-          i++;
-        }
-        continue;
-      }
-
-      const nested = matchStringStart(i);
-      if (nested) {
-        i += nested.prefixLen;
-        if (nested.isFString && depth < MAX_FSTRING_DEPTH) {
-          consumeFString(nested.quote, nested.isTriple, depth + 1);
-        } else {
-          consumePlainString(nested.quote, nested.isTriple);
-        }
-        continue;
-      }
-
-      const ch = source[i];
-      if (ch === '(') {
-        parenDepth++;
-        i++;
-      } else if (ch === ')') {
-        parenDepth = Math.max(0, parenDepth - 1);
-        i++;
-      } else if (ch === '[') {
-        bracketDepth++;
-        i++;
-      } else if (ch === ']') {
-        bracketDepth = Math.max(0, bracketDepth - 1);
-        i++;
-      } else if (ch === '{') {
-        braceDepth++;
-        i++;
-      } else if (ch === '}') {
-        braceDepth--;
-        i++;
-      } else if (ch === ':' && braceDepth === 1 && parenDepth === 0 && bracketDepth === 0) {
-        inFormatSpec = true;
-        i++;
-      } else {
-        i++;
-      }
-    }
-
-    return braceDepth === 0;
-  }
-
-  function consumeFString(quoteChar: string, isTriple: boolean, depth: number): boolean {
-    if (depth > MAX_FSTRING_DEPTH) {
-      consumePlainString(quoteChar, isTriple);
-      return true;
-    }
-
-    let firstNewlineIdx = -1;
-    let outLenAtFirstNewline = 0;
-    const recordNewline = (idx: number, outLen: number): void => {
-      if (!isTriple && firstNewlineIdx === -1) {
-        firstNewlineIdx = idx;
-        outLenAtFirstNewline = outLen;
-      }
-    };
-
-    i += isTriple ? 3 : 1;
-    while (i < len) {
-      if (!isTriple && source[i] === '\n') {
-        return false;
-      }
-      if (source[i] === '\\') {
-        if (source[i + 1] === '\r' && source[i + 2] === '\n') {
-          out.push('\n');
-          i += 3;
-          continue;
-        } else if (source[i + 1] === '\n') {
-          out.push('\n');
-          i += 2;
-          continue;
-        } else if (source[i + 1] === '\\' || source[i + 1] === quoteChar) {
-          i += 2;
-          continue;
-        }
-        i++;
-        continue;
-      }
-
-      if (isTriple) {
-        if (source[i] === quoteChar && source[i + 1] === quoteChar && source[i + 2] === quoteChar) {
-          i += 3;
-          return true;
-        }
-      } else if (source[i] === quoteChar) {
-        i += 1;
-        return true;
-      }
-
-      if (source[i] === '{') {
-        if (source[i + 1] === '{') {
-          i += 2;
-          continue;
-        }
-        i++;
-        const exprClosed = consumeFStringExpr(isTriple, depth, recordNewline);
-        if (!exprClosed) {
-          if (!isTriple && firstNewlineIdx !== -1) {
-            i = firstNewlineIdx;
-            out.length = outLenAtFirstNewline;
-          }
-          return false;
-        }
-        continue;
-      }
-
-      if (source[i] === '}') {
-        if (source[i + 1] === '}') {
-          i += 2;
-          continue;
-        }
-        i++;
-        continue;
-      }
-
-      if (source[i] === '\n') {
-        out.push('\n');
-      }
-      i++;
-    }
-
-    if (!isTriple && firstNewlineIdx !== -1) {
-      i = firstNewlineIdx;
-      out.length = outLenAtFirstNewline;
-    }
-    return false;
-  }
-
-  while (i < len) {
-    const ch = source[i];
-
-    // Comment until end of line
-    if (ch === '#') {
-      while (i < len && source[i] !== '\n') {
-        i++;
-      }
-      continue;
-    }
-
-    // String literal (single, double, triple-quoted, or f-string)
-    const strMatch = matchStringStart(i);
-    if (strMatch) {
-      out.push(' ');
-      i += strMatch.prefixLen;
-      if (strMatch.isFString) {
-        consumeFString(strMatch.quote, strMatch.isTriple, 0);
-      } else {
-        consumePlainString(strMatch.quote, strMatch.isTriple);
-      }
-      out.push(' ');
-      continue;
-    }
-
-    out.push(ch);
-    i++;
-  }
-
-  return out.join('');
-}
-
-/**
- * Parses static Python `import` and `from ... import ...` statements without
- * executing repository code. Dynamic imports (`__import__`, `importlib.import_module`)
- * and `__future__` imports are ignored.
- */
-export function parsePythonImports(source: string): PythonImportRef[] {
-  const stripped = stripPythonCommentsAndStrings(source).replace(/\\\r?\n/g, ' ');
-
-  // Group into logical lines, joining lines while inside parentheses (...)
-  const logicalLines: string[] = [];
-  let current = '';
-  let parenDepth = 0;
-
-  for (let i = 0; i < stripped.length; i++) {
-    const ch = stripped[i];
-    if (ch === '(') {
-      parenDepth++;
-      current += ' ';
-    } else if (ch === ')') {
-      parenDepth = Math.max(0, parenDepth - 1);
-      current += ' ';
-    } else if (ch === '\r') {
-      continue;
-    } else if (ch === '\n') {
-      if (parenDepth > 0) {
-        current += ' ';
-      } else {
-        logicalLines.push(current);
-        current = '';
-      }
-    } else if (ch === ';' && parenDepth === 0) {
-      logicalLines.push(current);
-      current = '';
-    } else {
-      current += ch;
-    }
-  }
-  if (current.trim().length > 0) {
-    logicalLines.push(current);
-  }
-
-  const refs: PythonImportRef[] = [];
-  const dottedIdentRe = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/;
-  const identRe = /^[A-Za-z_]\w*$/;
-
-  for (const rawLine of logicalLines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
-    // 1. `from <dots><module?> import <names>`
-    const fromMatch = line.match(/^from\s+(\.+)([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)?\s+import\s+(.+)$/)
-      || line.match(/^from\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s+import\s+(.+)$/);
-
-    if (fromMatch) {
-      let level = 0;
-      let modName: string | null = null;
-      let targetsRaw = '';
-
-      if (fromMatch.length === 4) {
-        level = fromMatch[1].length;
-        modName = fromMatch[2] || null;
-        targetsRaw = fromMatch[3];
-      } else {
-        modName = fromMatch[1];
-        targetsRaw = fromMatch[2];
-      }
-
-      if (modName === '__future__') {
-        continue;
-      }
-
-      const importedNames: string[] = [];
-      for (const part of targetsRaw.split(',')) {
-        const cleaned = part.trim().replace(/\s+as\s+[A-Za-z_]\w*$/, '').trim();
-        if (!cleaned || cleaned === '*') continue;
-        if (identRe.test(cleaned)) {
-          importedNames.push(cleaned);
-        }
-      }
-
-      if (modName !== null || importedNames.length > 0) {
-        refs.push({ level, module: modName, importedNames });
-      }
-      continue;
-    }
-
-    // 2. `import <mod1> [as <alias1>], <mod2> ...`
-    const importMatch = line.match(/^import\s+(.+)$/);
-    if (importMatch) {
-      for (const part of importMatch[1].split(',')) {
-        const cleaned = part.trim().replace(/\s+as\s+[A-Za-z_]\w*$/, '').trim();
-        if (dottedIdentRe.test(cleaned)) {
-          refs.push({ level: 0, module: cleaned, importedNames: [] });
-        }
-      }
-    }
-  }
-
-  return refs;
-}
-
-function resolveModuleInBase(baseDir: string, dottedModule: string, fileSet: Set<string>): string | null {
-  const relPath = dottedModule.split('.').join('/');
-  const prefix = baseDir && baseDir !== '.' ? `${baseDir}/` : '';
-  const pyFile = `${prefix}${relPath}.py`;
-  if (fileSet.has(pyFile)) {
-    return pyFile;
-  }
-  const pkgInit = `${prefix}${relPath}/__init__.py`;
-  if (fileSet.has(pkgInit)) {
-    return pkgInit;
-  }
-  return null;
-}
-
-function resolvePythonImport(
-  fromPath: string,
-  ref: PythonImportRef,
-  fileSet: Set<string>,
-  pythonRoots: string[]
-): string[] {
-  const resolved = new Set<string>();
-
-  if (ref.level > 0) {
-    // Relative import: level 1 = current directory, level 2 = parent directory, etc.
-    const fromDir = path.posix.dirname(fromPath);
-    const segments = fromDir === '.' ? [] : fromDir.split('/');
-    const upCount = ref.level - 1;
-    if (upCount > segments.length) {
-      return [];
-    }
-    const targetBase = segments.slice(0, segments.length - upCount).join('/');
-
-    if (ref.module) {
-      const baseTarget = resolveModuleInBase(targetBase, ref.module, fileSet);
-      if (baseTarget && baseTarget !== fromPath) {
-        resolved.add(baseTarget);
-      }
-      for (const name of ref.importedNames) {
-        const subTarget = resolveModuleInBase(targetBase, `${ref.module}.${name}`, fileSet);
-        if (subTarget && subTarget !== fromPath) {
-          resolved.add(subTarget);
-        }
-      }
-    } else {
-      let hasUnresolvedName = false;
-      for (const name of ref.importedNames) {
-        const subTarget = resolveModuleInBase(targetBase, name, fileSet);
-        if (subTarget && subTarget !== fromPath) {
-          resolved.add(subTarget);
-        } else {
-          hasUnresolvedName = true;
-        }
-      }
-      if (hasUnresolvedName || ref.importedNames.length === 0) {
-        const prefix = targetBase ? `${targetBase}/` : '';
-        const initFile = `${prefix}__init__.py`;
-        if (fileSet.has(initFile) && initFile !== fromPath) {
-          resolved.add(initFile);
-        }
-      }
-    }
-
-    return Array.from(resolved).sort();
-  }
-
-  // Absolute import: resolve unambiguously across detected Python roots
-  if (!ref.module) {
-    return [];
-  }
-
-  const resolveUnambiguous = (dottedModule: string): string | null => {
-    const matches = new Set<string>();
-    for (const root of pythonRoots) {
-      const hit = resolveModuleInBase(root, dottedModule, fileSet);
-      if (hit) {
-        matches.add(hit);
-      }
-    }
-    // Avoid speculative edges if multiple distinct files match the same module path
-    if (matches.size === 1) {
-      return Array.from(matches)[0];
-    }
-    return null;
-  };
-
-  const baseTarget = resolveUnambiguous(ref.module);
-  if (baseTarget && baseTarget !== fromPath) {
-    resolved.add(baseTarget);
-  }
-  for (const name of ref.importedNames) {
-    const subTarget = resolveUnambiguous(`${ref.module}.${name}`);
-    if (subTarget && subTarget !== fromPath) {
-      resolved.add(subTarget);
-    }
-  }
-
-  return Array.from(resolved).sort();
-}
-
-/**
- * Builds a local import graph for the provided validated files without executing repository code.
- */
-export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependencyGraph {
-  const normalizedToOriginal = new Map<string, string>();
-  for (const f of files) {
-    normalizedToOriginal.set(f.relativePath.replace(/\\/g, '/'), f.relativePath);
-  }
-  const fileSet = new Set(normalizedToOriginal.keys());
-  const imports = new Map<string, Set<string>>();
-  const importedBy = new Map<string, Set<string>>();
-
-  for (const f of files) {
-    imports.set(f.relativePath, new Set());
-    importedBy.set(f.relativePath, new Set());
-  }
-
-  const hasSrcPython = [...fileSet].some(p => p.startsWith('src/') && p.endsWith('.py'));
-  const pythonRoots = hasSrcPython ? ['', 'src'] : [''];
-
-  const importRegex = /(?:import\s+(?:[\w*\s{},]*\s+from\s+)?|export\s+(?:[\w*\s{},]*\s+from\s+)?|import\s*\(\s*|require\s*\(\s*)['"](\.[^'"]+)['"]/g;
-
-  for (const file of files) {
-    const normFrom = file.relativePath.replace(/\\/g, '/');
-    const ext = path.posix.extname(normFrom).toLowerCase();
-    if (ext === '.py') {
-      const pyRefs = parsePythonImports(file.content);
-      for (const ref of pyRefs) {
-        const targets = resolvePythonImport(normFrom, ref, fileSet, pythonRoots);
-        for (const resolvedNorm of targets) {
-          const resolvedOrig = normalizedToOriginal.get(resolvedNorm) || resolvedNorm;
-          imports.get(file.relativePath)!.add(resolvedOrig);
-          importedBy.get(resolvedOrig)!.add(file.relativePath);
-        }
-      }
-      continue;
-    }
-
-    if (!['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].includes(ext)) {
-      continue;
-    }
-
-    let match: RegExpExecArray | null;
-    importRegex.lastIndex = 0;
-    while ((match = importRegex.exec(file.content)) !== null) {
-      const specifier = match[1];
-      const resolvedNorm = resolveRelativeImport(normFrom, specifier, fileSet);
-      if (resolvedNorm && resolvedNorm !== normFrom) {
-        const resolvedOrig = normalizedToOriginal.get(resolvedNorm) || resolvedNorm;
-        imports.get(file.relativePath)!.add(resolvedOrig);
-        importedBy.get(resolvedOrig)!.add(file.relativePath);
-      }
-    }
-  }
-
-  return { imports, importedBy };
-}
-
-// ============================================================================
 // Lexical Scoring and Graph Expansion
 // ============================================================================
 
@@ -939,6 +378,56 @@ interface ScoredCandidate {
   reasons: Set<SelectionReasonCode>;
   matchedTerms: Set<string>;
   supportingPaths: Set<string>;
+  dependencyEdges: Map<string, DependencyEdgeSummary>;
+  isDoc: boolean;
+  isTest: boolean;
+  isRootConfig: boolean;
+  hasSubstantiveTestMatch: boolean;
+  isDirectRegressionTest: boolean;
+  relationshipKind: RelationshipKind;
+}
+
+/**
+ * Checks whether a test file basename shares the core module stem with a production file.
+ */
+function sharesModuleStem(testPath: string, prodPath: string): boolean {
+  const cleanStem = (filePath: string): string[] => {
+    const base = path.posix.basename(filePath.replace(/\\/g, '/'));
+    const noExt = base.replace(/\.(?:[a-z0-9]+)$/i, '');
+    const stripped = noExt
+      .replace(/\.(?:test|spec)$/i, '')
+      .replace(/^test_/i, '')
+      .replace(/_test$/i, '');
+    return splitIdentifier(stripped).filter(
+      tok => tok.length >= 3 && !TEST_INTENT_META_TERMS.has(tok) && !STOP_WORDS.has(tok)
+    );
+  };
+
+  const prodTokens = cleanStem(prodPath);
+  if (prodTokens.length === 0) return false;
+  const testTokens = new Set(cleanStem(testPath));
+  return prodTokens.every(tok => testTokens.has(tok));
+}
+
+function getEdgeKind(graph: LocalDependencyGraph, fromPath: string, toPath: string): GraphEdgeKind {
+  const recorded = graph.edgeKinds?.get(makeEdgeKey(fromPath, toPath));
+  if (recorded) return recorded;
+  const ext = path.posix.extname(fromPath.replace(/\\/g, '/')).toLowerCase();
+  return ext === '.py' ? 'py-import' : 'ts-relative';
+}
+
+function recordDependencyEdge(
+  candidate: ScoredCandidate,
+  peerPath: string,
+  direction: 'imports' | 'imported-by',
+  edgeKind: GraphEdgeKind,
+  hop: 1 | 2
+): void {
+  const key = `${direction}\0${peerPath}`;
+  const existing = candidate.dependencyEdges.get(key);
+  if (!existing || hop < existing.hop) {
+    candidate.dependencyEdges.set(key, { peerPath, direction, edgeKind, hop });
+  }
 }
 
 /**
@@ -984,6 +473,10 @@ function scoreLexicalFile(
   score: number;
   reasons: Set<SelectionReasonCode>;
   matchedTerms: Set<string>;
+  isDoc: boolean;
+  isTest: boolean;
+  isRootConfig: boolean;
+  hasSubstantiveTestMatch: boolean;
 } {
   let baseNonBodyScore = 0;
   let bodyStandardScore = 0;
@@ -1078,25 +571,34 @@ function scoreLexicalFile(
     score *= WEIGHT_TOOLING_CONFIG_DISCOUNT;
   }
 
-  return { score, reasons, matchedTerms };
+  return {
+    score,
+    reasons,
+    matchedTerms,
+    isDoc,
+    isTest,
+    isRootConfig,
+    hasSubstantiveTestMatch,
+  };
 }
 
 /**
  * Propagates scores across the local dependency graph from high-confidence lexical seeds.
+ * Returns the set of selected primary production seed paths.
  */
 function expandGraph(
   candidates: Map<string, ScoredCandidate>,
   graph: LocalDependencyGraph,
   maxHops: number = MAX_GRAPH_HOPS,
   testIntent: boolean = false
-): void {
+): Set<string> {
   const sortedLexical = [...candidates.values()]
     .filter(c => c.lexicalScore > 2.0)
     .sort((a, b) => {
       if (Math.abs(b.lexicalScore - a.lexicalScore) > 1e-9) {
         return b.lexicalScore - a.lexicalScore;
       }
-      return a.file.relativePath.localeCompare(b.file.relativePath);
+      return comparePaths(a.file.relativePath, b.file.relativePath);
     });
 
   // Prefer production files as graph seeds so test files cannot displace core
@@ -1109,6 +611,7 @@ function expandGraph(
     .filter(c => c.lexicalScore >= Math.max(SEED_SCORE_THRESHOLD, maxLexicalScore * SEED_RELATIVE_FRACTION))
     .slice(0, MAX_SEEDS)
     .map(c => c.file.relativePath);
+  const topSeedSet = new Set(topSeeds);
 
   for (const seedPath of topSeeds) {
     const seed = candidates.get(seedPath);
@@ -1131,6 +634,7 @@ function expandGraph(
         }
         dep.reasons.add('local-import-dependency');
         dep.supportingPaths.add(seedPath);
+        recordDependencyEdge(dep, seedPath, 'imported-by', getEdgeKind(graph, seedPath, depPath), 1);
 
         // 2-hop outgoing dependencies
         if (maxHops >= 2) {
@@ -1146,6 +650,7 @@ function expandGraph(
               }
               dep2.reasons.add('local-import-dependency');
               dep2.supportingPaths.add(depPath);
+              recordDependencyEdge(dep2, depPath, 'imported-by', getEdgeKind(graph, depPath, dep2Path), 2);
             }
           }
         }
@@ -1172,6 +677,7 @@ function expandGraph(
         }
         imp.reasons.add('local-importer-dependency');
         imp.supportingPaths.add(seedPath);
+        recordDependencyEdge(imp, seedPath, 'imports', getEdgeKind(graph, impPath, seedPath), 1);
 
         // 2-hop incoming callers
         if (maxHops >= 2) {
@@ -1191,6 +697,7 @@ function expandGraph(
               }
               imp2.reasons.add('local-importer-dependency');
               imp2.supportingPaths.add(impPath);
+              recordDependencyEdge(imp2, impPath, 'imports', getEdgeKind(graph, imp2Path, impPath), 2);
             }
           }
         }
@@ -1201,6 +708,49 @@ function expandGraph(
   for (const candidate of candidates.values()) {
     candidate.totalScore = candidate.lexicalScore + candidate.graphBoost;
   }
+
+  return topSeedSet;
+}
+
+function classifyRelationshipKind(candidate: ScoredCandidate, topSeeds: Set<string>): RelationshipKind {
+  if (candidate.isDoc) {
+    return 'documentation';
+  }
+  if (candidate.isDirectRegressionTest) {
+    return 'direct-regression-test';
+  }
+  if (candidate.isTest) {
+    return 'incidental-test';
+  }
+  if (topSeeds.has(candidate.file.relativePath)) {
+    return 'primary-implementation';
+  }
+  if (candidate.reasons.has('local-import-dependency')) {
+    return 'direct-dependency';
+  }
+  if (candidate.reasons.has('local-importer-dependency')) {
+    return 'direct-caller';
+  }
+  if (candidate.matchedTerms.size === 0) {
+    return 'unmatched';
+  }
+  return 'incidental-lexical';
+}
+
+function sortDependencyEdges(candidate: ScoredCandidate): DependencyEdgeSummary[] {
+  return Array.from(candidate.dependencyEdges.values()).sort((a, b) => {
+    if (a.hop !== b.hop) return a.hop - b.hop;
+    if (a.direction !== b.direction) return a.direction < b.direction ? -1 : 1;
+    return comparePaths(a.peerPath, b.peerPath);
+  });
+}
+
+function roundScore(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function roundDensity(value: number): number {
+  return Math.round(value * 10000) / 10000;
 }
 
 // ============================================================================
@@ -1209,7 +759,8 @@ function expandGraph(
 
 /**
  * Selects task-relevant context files deterministically using lexical relevance,
- * local dependency graph expansion, and token budget constraints.
+ * local dependency graph expansion, strict prefix-monotonic packing, and full
+ * candidate-level observability.
  */
 export function selectTaskFiles(
   files: ValidatedFile[],
@@ -1225,6 +776,7 @@ export function selectTaskFiles(
   const query = parseTaskQuery(taskQuery);
   const taskQueryHash = hashTaskDescription(taskQuery);
   const testIntent = detectTestIntent(taskQuery);
+  const format: OutputFormat = options.format || 'markdown';
 
   // When explicit test intent is detected, filter test-meta terms so generic words
   // ("test", "regression", "focused") do not inflate unrelated test files.
@@ -1238,8 +790,11 @@ export function selectTaskFiles(
 
   // 2. Precompute file tokens and document frequency (DF) across repository candidates
   const fileTokenMaps = new Map<string, Map<string, number>>();
+  const rawFileTokenCounts = new Map<string, number>();
   for (const f of files) {
     fileTokenMaps.set(f.relativePath, extractFileTokens(f.content));
+    const tok = countTokens(f.content);
+    rawFileTokenCounts.set(f.relativePath, typeof tok === 'number' && Number.isFinite(tok) && tok >= 0 ? tok : 0);
   }
 
   const df = new Map<string, number>();
@@ -1259,236 +814,358 @@ export function selectTaskFiles(
   const candidateMap = new Map<string, ScoredCandidate>();
   for (const file of files) {
     const tokens = fileTokenMaps.get(file.relativePath)!;
-    const { score, reasons, matchedTerms } = scoreLexicalFile(file, scoringTerms, tokens, df, files.length, testIntent);
+    const lex = scoreLexicalFile(file, scoringTerms, tokens, df, files.length, testIntent);
     candidateMap.set(file.relativePath, {
       file,
-      lexicalScore: score,
+      lexicalScore: lex.score,
       graphBoost: 0,
-      totalScore: score,
-      reasons,
-      matchedTerms,
+      totalScore: lex.score,
+      reasons: lex.reasons,
+      matchedTerms: lex.matchedTerms,
       supportingPaths: new Set(),
+      dependencyEdges: new Map(),
+      isDoc: lex.isDoc,
+      isTest: lex.isTest,
+      isRootConfig: lex.isRootConfig,
+      hasSubstantiveTestMatch: lex.hasSubstantiveTestMatch,
+      isDirectRegressionTest: false,
+      relationshipKind: 'unmatched',
     });
   }
 
   // 4. Expand graph from lexical seeds
-  expandGraph(candidateMap, graph, MAX_GRAPH_HOPS, testIntent);
+  const topSeeds = expandGraph(candidateMap, graph, MAX_GRAPH_HOPS, testIntent);
 
-  // 5. Filter candidates meeting selection threshold and relevance criteria
+  // 4.5 Bounded direct implementation-to-test affinity (Decision 2)
+  for (const candidate of candidateMap.values()) {
+    if (!candidate.isTest || candidate.isRootConfig) continue;
+    const outgoing = graph.imports.get(candidate.file.relativePath);
+    if (!outgoing) continue;
+    const linkedSeeds = [...outgoing].filter(target => topSeeds.has(target));
+    if (linkedSeeds.length === 0) continue;
+
+    const stemLinked = candidate.matchedTerms.size >= 1
+      && linkedSeeds.some(seedPath => sharesModuleStem(candidate.file.relativePath, seedPath));
+
+    if (candidate.hasSubstantiveTestMatch || stemLinked) {
+      candidate.isDirectRegressionTest = true;
+      if (testIntent) {
+        if (candidate.hasSubstantiveTestMatch) {
+          candidate.lexicalScore *= WEIGHT_DIRECT_TEST_SEED_COUPLED / WEIGHT_TEST_DISCOUNT_WITH_INTENT;
+        } else {
+          candidate.lexicalScore *= WEIGHT_TEST_DISCOUNT_WITH_INTENT / WEIGHT_TEST_DISCOUNT;
+          candidate.reasons.add('test-intent-match');
+        }
+        candidate.totalScore = candidate.lexicalScore + candidate.graphBoost;
+      }
+    }
+  }
+
+  for (const candidate of candidateMap.values()) {
+    candidate.relationshipKind = classifyRelationshipKind(candidate, topSeeds);
+  }
+
+  // 5. Stage A — Eligibility filtering with explicit per-candidate omission accounting
   const allScored = [...candidateMap.values()].sort((a, b) => {
     if (Math.abs(b.totalScore - a.totalScore) > 1e-9) {
       return b.totalScore - a.totalScore;
     }
-    return a.file.relativePath.localeCompare(b.file.relativePath);
+    return comparePaths(a.file.relativePath, b.file.relativePath);
   });
-  const maxScore = allScored.length > 0 ? allScored[0].totalScore : 0;
-  const cutoff = Math.max(SELECTION_MIN_SCORE, maxScore * SELECTION_CUTOFF_RATIO);
+  const nonTestScored = allScored.filter(c => !c.isTest);
+  const referenceMaxScore = nonTestScored.length > 0
+    ? nonTestScored[0].totalScore
+    : (allScored.length > 0 ? allScored[0].totalScore : 0);
+  const cutoff = Math.max(SELECTION_MIN_SCORE, referenceMaxScore * SELECTION_CUTOFF_RATIO);
 
-  const eligibleCandidates: ScoredCandidate[] = allScored.filter(c => {
-    // 5.1 Must meet the cutoff threshold
-    if (c.totalScore < cutoff) return false;
+  const eligibleCandidates: ScoredCandidate[] = [];
+  const eligibilityOmissions: OmittedFileDecision[] = [];
 
-    // Determine if candidate has a valid local dependency-graph relationship
+  for (const c of allScored) {
     const hasValidGraphRelation =
       (c.reasons.has('local-import-dependency') || c.reasons.has('local-importer-dependency')) &&
       c.supportingPaths.size > 0;
-
-    // 5.2 Require either direct lexical term matches or a valid graph dependency relationship.
-    // Unrelated files with zero matched terms and no graph connection are rejected.
-    if (c.matchedTerms.size === 0 && !hasValidGraphRelation) {
-      return false;
-    }
-
-    // 5.3 Non-code files (documentation, text) cannot be admitted solely via graph dependency;
-    // they require a path match or strong lexical relevance.
     const ext = path.extname(c.file.relativePath).toLowerCase();
     const isCode = CODE_EXTENSIONS.has(ext);
-    if (!isCode) {
-      if (c.matchedTerms.size === 0) return false;
-      if (!c.reasons.has('path-term-match') && c.lexicalScore < 10.0) {
-        return false;
-      }
+
+    let omissionReason: OmissionReasonCode | null = null;
+    if (c.matchedTerms.size === 0 && !hasValidGraphRelation) {
+      omissionReason = 'no-query-or-graph-match';
+    } else if (c.isTest && c.matchedTerms.size === 0) {
+      omissionReason = 'test-without-query-match';
+    } else if (!isCode && (c.matchedTerms.size === 0 || (!c.reasons.has('path-term-match') && c.lexicalScore < 10.0))) {
+      omissionReason = 'non-code-insufficient-lexical';
+    } else if (c.totalScore < cutoff) {
+      omissionReason = 'below-score-cutoff';
     }
 
-    // 5.4 Test files with zero matched query terms are callers, not functional dependencies;
-    // do not admit test files as pure graph dependencies without query relevance.
-    const isTest = isTestFile(c.file.relativePath);
-    if (isTest && c.matchedTerms.size === 0) {
-      return false;
+    if (omissionReason !== null) {
+      const edges = sortDependencyEdges(c);
+      const omission: OmittedFileDecision = {
+        path: c.file.relativePath,
+        stage: 'eligibility',
+        rank: null,
+        score: roundScore(c.totalScore),
+        lexicalScore: roundScore(c.lexicalScore),
+        graphBoost: roundScore(c.graphBoost),
+        relationshipKind: c.relationshipKind,
+        reasons: Array.from(c.reasons).sort() as SelectionReasonCode[],
+        estimatedFileTokens: rawFileTokenCounts.get(c.file.relativePath) ?? 0,
+        utilityDensity: null,
+        availableBudgetAtEvaluation: null,
+        marginalPacketTokens: null,
+        fitted: null,
+        omissionReason,
+      };
+      if (edges.length > 0) omission.dependencyEdges = edges;
+      if (c.matchedTerms.size > 0) omission.matchedTerms = Array.from(c.matchedTerms).sort(comparePaths);
+      if (c.supportingPaths.size > 0) omission.supportingPaths = Array.from(c.supportingPaths).sort(comparePaths);
+      eligibilityOmissions.push(omission);
+    } else {
+      eligibleCandidates.push(c);
     }
-
-    return true;
-  });
+  }
 
   // Fail closed if no candidates meet the selection criteria
   if (eligibleCandidates.length === 0) {
     throw new Error('Task-aware selection found no relevant files for the specified task.');
   }
 
-  // 6. Token budget enforcement using a deterministic greedy utility-density heuristic
-  const format: OutputFormat = options.format || 'markdown';
-  let chosenCandidates = eligibleCandidates;
+  // 6. Stage B — Budget-independent rank order π and strict prefix-monotonic packing (Decision 3)
+  interface RankedCandidate {
+    candidate: ScoredCandidate;
+    rank: number;
+    estFileTokens: number;
+    framedTokens: number;
+    density: number;
+  }
+
+  const rankedEligible: RankedCandidate[] = eligibleCandidates.map(c => {
+    const estFileTokens = rawFileTokenCounts.get(c.file.relativePath) ?? 0;
+    const singleFramed = formatSingleFile(
+      {
+        path: c.file.relativePath,
+        content: c.file.content,
+        bytes: c.file.bytes,
+        tokens: estFileTokens,
+        sha256: '',
+      },
+      format,
+      0
+    );
+    const rawFramed = countTokens(singleFramed);
+    const framedTokens = (typeof rawFramed === 'number' && Number.isFinite(rawFramed) && rawFramed > 0)
+      ? rawFramed
+      : 1;
+    const density = c.totalScore / Math.sqrt(framedTokens);
+    return {
+      candidate: c,
+      rank: 0,
+      estFileTokens,
+      framedTokens,
+      density,
+    };
+  });
+
+  // Sort eligible candidates into budget-independent total order π:
+  // 1. Utility density (score / sqrt(framedTokens)) descending
+  // 2. Total score descending
+  // 3. Framed tokens ascending
+  // 4. Relative path ascending (locale-independent code-unit order)
+  rankedEligible.sort((a, b) => {
+    if (Math.abs(b.density - a.density) > 1e-9) {
+      return b.density - a.density;
+    }
+    if (Math.abs(b.candidate.totalScore - a.candidate.totalScore) > 1e-9) {
+      return b.candidate.totalScore - a.candidate.totalScore;
+    }
+    if (a.framedTokens !== b.framedTokens) {
+      return a.framedTokens - b.framedTokens;
+    }
+    return comparePaths(a.candidate.file.relativePath, b.candidate.file.relativePath);
+  });
+
+  rankedEligible.forEach((item, idx) => {
+    item.rank = idx + 1;
+  });
+
+  const computePacketTokens = (items: RankedCandidate[]): number => {
+    if (items.length === 0) return 0;
+    const ordered = [...items].sort((a, b) =>
+      comparePaths(a.candidate.file.relativePath, b.candidate.file.relativePath)
+    );
+    const trialFiles: FileInfo[] = ordered.map(it => ({
+      path: it.candidate.file.relativePath,
+      content: it.candidate.file.content,
+      bytes: it.candidate.file.bytes,
+      tokens: it.estFileTokens,
+      sha256: '',
+    }));
+    return countTokens(generateOutput(trialFiles, format));
+  };
+
+  interface AdmittedTelemetry {
+    item: RankedCandidate;
+    availableBudgetAtEvaluation: number | null;
+    marginalPacketTokens: number | null;
+    fitted: boolean;
+  }
+
+  const admittedTelemetry: AdmittedTelemetry[] = [];
+  const packingOmissions: OmittedFileDecision[] = [];
   let budgetSatisfied = true;
   let selectedTokens = 0;
+  let prefixHaltedAt: string | null = null;
 
   if (options.maxOutputTokens !== undefined) {
     const maxBudget = options.maxOutputTokens;
+    const admittedItems: RankedCandidate[] = [];
+    let currentTokens = 0;
 
-    // Calculate estimated token cost safely for each eligible candidate.
-    // Use sublinear sqrt(estTokens) scaling so genuinely relevant regression tests
-    // are not linearly displaced by tiny incidental files under tight budgets.
-    const candidateDensities = eligibleCandidates.map(c => {
-      const rawTokens = countTokens(c.file.content);
-      const estTokens = (typeof rawTokens === 'number' && Number.isFinite(rawTokens) && rawTokens > 0)
-        ? rawTokens
-        : 1;
-      const density = c.totalScore / Math.sqrt(estTokens);
-      return { candidate: c, estTokens, density };
-    });
+    for (const item of rankedEligible) {
+      const availableBudget = Math.max(0, maxBudget - currentTokens);
+      const trialTokens = computePacketTokens([...admittedItems, item]);
+      const marginalTokens = trialTokens - currentTokens;
 
-    // Sort by utility density (score / sqrt(estimatedTokens)) descending with explicit stable tie-breaks:
-    // 1. Utility density descending
-    // 2. Total score descending
-    // 3. Estimated tokens ascending
-    // 4. Relative path ascending (lexicographical)
-    candidateDensities.sort((a, b) => {
-      if (Math.abs(b.density - a.density) > 1e-9) {
-        return b.density - a.density;
-      }
-      if (Math.abs(b.candidate.totalScore - a.candidate.totalScore) > 1e-9) {
-        return b.candidate.totalScore - a.candidate.totalScore;
-      }
-      if (a.estTokens !== b.estTokens) {
-        return a.estTokens - b.estTokens;
-      }
-      return a.candidate.file.relativePath.localeCompare(b.candidate.file.relativePath);
-    });
-
-    // Greedily admit candidates in utility-density order while trial output fits budget
-    const subset: ScoredCandidate[] = [];
-
-    for (const item of candidateDensities) {
-      // Trial candidates in final path order to verify formatting token bounds
-      const trialCandidates = [...subset, item.candidate].sort((a, b) =>
-        a.file.relativePath.localeCompare(b.file.relativePath)
-      );
-      const trialFiles: FileInfo[] = trialCandidates.map(c => ({
-        path: c.file.relativePath,
-        content: c.file.content,
-        bytes: c.file.bytes,
-        tokens: countTokens(c.file.content),
-        sha256: '',
-      }));
-
-      const trialOutput = generateOutput(trialFiles, format);
-      const trialTokens = countTokens(trialOutput);
-
-      if (trialTokens <= maxBudget) {
-        subset.push(item.candidate);
+      if (prefixHaltedAt === null) {
+        if (trialTokens <= maxBudget) {
+          admittedItems.push(item);
+          admittedTelemetry.push({
+            item,
+            availableBudgetAtEvaluation: availableBudget,
+            marginalPacketTokens: marginalTokens,
+            fitted: true,
+          });
+          currentTokens = trialTokens;
+        } else {
+          prefixHaltedAt = item.candidate.file.relativePath;
+          const edges = sortDependencyEdges(item.candidate);
+          const omission: OmittedFileDecision = {
+            path: item.candidate.file.relativePath,
+            stage: 'packing',
+            rank: item.rank,
+            score: roundScore(item.candidate.totalScore),
+            lexicalScore: roundScore(item.candidate.lexicalScore),
+            graphBoost: roundScore(item.candidate.graphBoost),
+            relationshipKind: item.candidate.relationshipKind,
+            reasons: Array.from(item.candidate.reasons).sort() as SelectionReasonCode[],
+            estimatedFileTokens: item.estFileTokens,
+            utilityDensity: roundDensity(item.density),
+            availableBudgetAtEvaluation: availableBudget,
+            marginalPacketTokens: marginalTokens,
+            fitted: false,
+            omissionReason: 'exceeded-remaining-budget',
+          };
+          if (edges.length > 0) omission.dependencyEdges = edges;
+          if (item.candidate.matchedTerms.size > 0) {
+            omission.matchedTerms = Array.from(item.candidate.matchedTerms).sort(comparePaths);
+          }
+          if (item.candidate.supportingPaths.size > 0) {
+            omission.supportingPaths = Array.from(item.candidate.supportingPaths).sort(comparePaths);
+          }
+          packingOmissions.push(omission);
+        }
+      } else {
+        // Strict prefix-monotonicity: do not admit past the halted item; evaluate hypothetical fit for observability
+        const wouldFit = trialTokens <= maxBudget;
+        const edges = sortDependencyEdges(item.candidate);
+        const omission: OmittedFileDecision = {
+          path: item.candidate.file.relativePath,
+          stage: 'packing',
+          rank: item.rank,
+          score: roundScore(item.candidate.totalScore),
+          lexicalScore: roundScore(item.candidate.lexicalScore),
+          graphBoost: roundScore(item.candidate.graphBoost),
+          relationshipKind: item.candidate.relationshipKind,
+          reasons: Array.from(item.candidate.reasons).sort() as SelectionReasonCode[],
+          estimatedFileTokens: item.estFileTokens,
+          utilityDensity: roundDensity(item.density),
+          availableBudgetAtEvaluation: availableBudget,
+          marginalPacketTokens: marginalTokens,
+          fitted: wouldFit,
+          omissionReason: wouldFit ? 'blocked-by-monotonic-prefix' : 'exceeded-remaining-budget',
+        };
+        if (wouldFit) omission.blockedByPath = prefixHaltedAt;
+        if (edges.length > 0) omission.dependencyEdges = edges;
+        if (item.candidate.matchedTerms.size > 0) {
+          omission.matchedTerms = Array.from(item.candidate.matchedTerms).sort(comparePaths);
+        }
+        if (item.candidate.supportingPaths.size > 0) {
+          omission.supportingPaths = Array.from(item.candidate.supportingPaths).sort(comparePaths);
+        }
+        packingOmissions.push(omission);
       }
     }
 
-    // Recalculate final serialized output after final ordering
-    const finalOrdered = [...subset].sort((a, b) =>
-      a.file.relativePath.localeCompare(b.file.relativePath)
-    );
-
-    if (finalOrdered.length === 0) {
+    if (admittedItems.length === 0 || currentTokens > maxBudget) {
       budgetSatisfied = false;
-      chosenCandidates = [];
       selectedTokens = 0;
     } else {
-      const finalFiles: FileInfo[] = finalOrdered.map(c => ({
-        path: c.file.relativePath,
-        content: c.file.content,
-        bytes: c.file.bytes,
-        tokens: countTokens(c.file.content),
-        sha256: '',
-      }));
-      let finalTokens = countTokens(generateOutput(finalFiles, format));
-
-      // Guard: if boundary formatting caused finalTokens to exceed maxBudget, prune lowest density
-      if (finalTokens > maxBudget) {
-        const densityOrder = [...finalOrdered].sort((a, b) => {
-          const aTok = Math.max(1, countTokens(a.file.content));
-          const bTok = Math.max(1, countTokens(b.file.content));
-          const aD = a.totalScore / Math.sqrt(aTok);
-          const bD = b.totalScore / Math.sqrt(bTok);
-          if (Math.abs(aD - bD) > 1e-9) return aD - bD;
-          return a.totalScore - b.totalScore;
-        });
-
-        while (densityOrder.length > 0 && finalTokens > maxBudget) {
-          densityOrder.shift(); // remove lowest utility candidate
-          const remaining = [...densityOrder].sort((a, b) =>
-            a.file.relativePath.localeCompare(b.file.relativePath)
-          );
-          if (remaining.length > 0) {
-            finalTokens = countTokens(generateOutput(remaining.map(c => ({
-              path: c.file.relativePath,
-              content: c.file.content,
-              bytes: c.file.bytes,
-              tokens: countTokens(c.file.content),
-              sha256: '',
-            })), format));
-          } else {
-            finalTokens = 0;
-          }
-        }
-        chosenCandidates = [...densityOrder].sort((a, b) =>
-          a.file.relativePath.localeCompare(b.file.relativePath)
-        );
-      } else {
-        chosenCandidates = finalOrdered;
-      }
-
-      if (chosenCandidates.length === 0 || finalTokens > maxBudget) {
-        budgetSatisfied = false;
-        chosenCandidates = [];
-        selectedTokens = 0;
-      } else {
-        selectedTokens = finalTokens;
-        budgetSatisfied = true;
-      }
+      budgetSatisfied = true;
+      selectedTokens = currentTokens;
     }
   } else {
-    // When no budget is specified, select all eligible candidates sorted alphabetically
-    chosenCandidates = [...eligibleCandidates].sort((a, b) =>
-      a.file.relativePath.localeCompare(b.file.relativePath)
-    );
-    const trialFiles: FileInfo[] = chosenCandidates.map(c => ({
-      path: c.file.relativePath,
-      content: c.file.content,
-      bytes: c.file.bytes,
-      tokens: countTokens(c.file.content),
-      sha256: '',
-    }));
-    selectedTokens = countTokens(generateOutput(trialFiles, format));
+    for (const item of rankedEligible) {
+      admittedTelemetry.push({
+        item,
+        availableBudgetAtEvaluation: null,
+        marginalPacketTokens: null,
+        fitted: true,
+      });
+    }
+    selectedTokens = computePacketTokens(rankedEligible);
   }
 
   // 7. Deterministic final ordering by normalized relative path
-  const finalCandidates = [...chosenCandidates].sort((a, b) =>
-    a.file.relativePath.localeCompare(b.file.relativePath)
+  const finalAdmitted = [...admittedTelemetry].sort((a, b) =>
+    comparePaths(a.item.candidate.file.relativePath, b.item.candidate.file.relativePath)
   );
+  const selectedFiles = finalAdmitted.map(entry => entry.item.candidate.file);
 
-  const selectedFiles = finalCandidates.map(c => c.file);
-
-  // 9. Build auditable selection decisions for manifest
-  const decisions: FileSelectionDecision[] = finalCandidates.map(c => {
+  // 8. Build auditable selection decisions and omissions for manifest
+  const decisions: FileSelectionDecision[] = finalAdmitted.map(entry => {
+    const c = entry.item.candidate;
     const sortedReasons = Array.from(c.reasons).sort() as SelectionReasonCode[];
+    const edges = sortDependencyEdges(c);
     const decision: FileSelectionDecision = {
       path: c.file.relativePath,
-      score: Math.round(c.totalScore * 100) / 100,
+      rank: entry.item.rank,
+      score: roundScore(c.totalScore),
+      lexicalScore: roundScore(c.lexicalScore),
+      graphBoost: roundScore(c.graphBoost),
+      relationshipKind: c.relationshipKind,
       reasons: sortedReasons,
+      estimatedFileTokens: entry.item.estFileTokens,
+      utilityDensity: roundDensity(entry.item.density),
+      availableBudgetAtEvaluation: entry.availableBudgetAtEvaluation,
+      marginalPacketTokens: entry.marginalPacketTokens,
+      fitted: entry.fitted,
     };
+    if (edges.length > 0) {
+      decision.dependencyEdges = edges;
+    }
     if (c.matchedTerms.size > 0) {
-      decision.matchedTerms = Array.from(c.matchedTerms).sort();
+      decision.matchedTerms = Array.from(c.matchedTerms).sort(comparePaths);
     }
     if (c.supportingPaths.size > 0) {
-      decision.supportingPaths = Array.from(c.supportingPaths).sort();
+      decision.supportingPaths = Array.from(c.supportingPaths).sort(comparePaths);
     }
     return decision;
   });
+
+  const omissions: OmittedFileDecision[] = [...packingOmissions, ...eligibilityOmissions].sort((a, b) => {
+    if (a.stage !== b.stage) return a.stage === 'packing' ? -1 : 1;
+    const aRank = a.rank ?? Number.POSITIVE_INFINITY;
+    const bRank = b.rank ?? Number.POSITIVE_INFINITY;
+    if (aRank !== bRank) return aRank - bRank;
+    return comparePaths(a.path, b.path);
+  });
+
+  if (files.length !== selectedFiles.length + omissions.length) {
+    throw new Error(
+      `Selection accounting invariant violated: ${files.length} candidates != ${selectedFiles.length} selected + ${omissions.length} omitted`
+    );
+  }
 
   const metadata: ManifestSelectionMetadata = {
     selectionMode: 'task-aware',
@@ -1496,7 +1173,10 @@ export function selectTaskFiles(
     taskQueryHash,
     candidateCount: files.length,
     selectedCount: selectedFiles.length,
+    omittedCount: omissions.length,
+    prefixHaltedAt,
     decisions,
+    omissions,
     tokenBudget: options.maxOutputTokens !== undefined ? {
       maxOutputTokens: options.maxOutputTokens,
       selectedTokens,
@@ -1504,7 +1184,7 @@ export function selectTaskFiles(
     } : undefined,
   };
 
-  // 10. Format explanation text if requested
+  // 9. Format explanation text if requested
   let explanationText: string | undefined;
   if (options.explain) {
     const lines: string[] = [];
@@ -1514,8 +1194,12 @@ export function selectTaskFiles(
     lines.push(`Task Query Hash   : ${taskQueryHash}`);
     lines.push(`Candidates Scanned: ${files.length}`);
     lines.push(`Files Selected    : ${selectedFiles.length}`);
+    lines.push(`Candidates Omitted: ${omissions.length}`);
     if (options.maxOutputTokens !== undefined) {
       lines.push(`Token Budget      : ${selectedTokens.toLocaleString()} / ${options.maxOutputTokens.toLocaleString()} tokens (${budgetSatisfied ? 'SATISFIED' : 'EXCEEDED'})`);
+      if (prefixHaltedAt) {
+        lines.push(`Prefix Halted At  : ${prefixHaltedAt} (monotonic prefix stop)`);
+      }
     } else {
       lines.push(`Context Tokens    : ${selectedTokens.toLocaleString()} tokens`);
     }
@@ -1523,7 +1207,7 @@ export function selectTaskFiles(
     lines.push('Selected Files and Deterministic Reasons:');
 
     decisions.forEach((d, idx) => {
-      lines.push(`  ${idx + 1}. ${d.path} (Score: ${d.score.toFixed(2)})`);
+      lines.push(`  ${idx + 1}. ${d.path} (Rank: #${d.rank ?? '-'}, Role: ${d.relationshipKind ?? 'unknown'}, Score: ${d.score.toFixed(2)}, Density: ${(d.utilityDensity ?? 0).toFixed(2)}, Tokens: ${d.estimatedFileTokens ?? 0})`);
       lines.push(`     Reasons : ${d.reasons.join(', ')}`);
       if (d.matchedTerms && d.matchedTerms.length > 0) {
         lines.push(`     Terms   : ${d.matchedTerms.join(', ')}`);
@@ -1532,6 +1216,37 @@ export function selectTaskFiles(
         lines.push(`     Graph   : via ${d.supportingPaths.join(', ')}`);
       }
     });
+
+    if (omissions.length > 0) {
+      const countsByReason: Record<string, number> = {};
+      for (const o of omissions) {
+        countsByReason[o.omissionReason] = (countsByReason[o.omissionReason] || 0) + 1;
+      }
+      lines.push('');
+      lines.push('Omitted Candidates Summary:');
+      for (const reason of Object.keys(countsByReason).sort()) {
+        lines.push(`  - ${reason}: ${countsByReason[reason]}`);
+      }
+      const priorityRoles = new Set<RelationshipKind>([
+        'primary-implementation',
+        'direct-dependency',
+        'direct-regression-test',
+      ]);
+      const priorityOmissions = omissions.filter(
+        o => o.stage === 'packing' || priorityRoles.has(o.relationshipKind)
+      );
+      const displayOmissions = priorityOmissions.length > 0 ? priorityOmissions.slice(0, 10) : omissions.slice(0, 5);
+      lines.push('');
+      lines.push('Notable Omitted Candidates:');
+      displayOmissions.forEach((o, idx) => {
+        const rankLabel = o.rank !== null ? `#${o.rank}` : 'eligibility';
+        const budgetNote = o.marginalPacketTokens !== null && o.availableBudgetAtEvaluation !== null
+          ? `, Marginal: ${o.marginalPacketTokens} / Avail: ${o.availableBudgetAtEvaluation}`
+          : '';
+        const blockNote = o.blockedByPath ? ` (blocked by ${o.blockedByPath})` : '';
+        lines.push(`  ${idx + 1}. ${o.path} (Rank: ${rankLabel}, Role: ${o.relationshipKind}, Reason: ${o.omissionReason}${blockNote}, Score: ${o.score.toFixed(2)}, Tokens: ${o.estimatedFileTokens}${budgetNote})`);
+      });
+    }
     lines.push('================================================================');
     explanationText = lines.join('\n');
   }

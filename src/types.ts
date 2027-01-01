@@ -48,13 +48,13 @@ export interface ValidatedFile {
   redactionsByRule?: Record<string, number>;
 }
 
-export type SkippedFileReason = 
-  | 'symlink-outside-root' 
-  | 'permission-denied' 
-  | 'file-too-large' 
+export type SkippedFileReason =
+  | 'symlink-outside-root'
+  | 'permission-denied'
+  | 'file-too-large'
   | 'aggregate-size-exceeded'
-  | 'not-found' 
-  | 'utf8-decode-error' 
+  | 'not-found'
+  | 'utf8-decode-error'
   | 'binary-content'
   | 'sensitive-file'
   | 'output-file-excluded'
@@ -63,6 +63,61 @@ export type SkippedFileReason =
 export interface SkippedFile {
   path: string;
   reason: SkippedFileReason;
+}
+
+export type IgnoreRuleSource = 'config' | 'cli';
+
+export interface IgnoreRuleInput {
+  source: IgnoreRuleSource;
+  pattern: string;
+}
+
+export interface HashedIgnoreRuleAudit {
+  ruleId: string;
+  source: IgnoreRuleSource;
+  patternSha256: string;
+  isNegation: boolean;
+  prunedAtTraversal: boolean;
+  postTraversalMatchedCount: number;
+}
+
+export interface IgnoreAuditReport {
+  userIgnoreRules: {
+    activeRuleCount: number;
+    postTraversalExcludedCount: number;
+    rules: HashedIgnoreRuleAudit[];
+  };
+  repositoryIgnore: {
+    respectGitignore: boolean;
+    excludedCount: number;
+  };
+}
+
+export interface ManifestExclusionBreakdown {
+  scanner: {
+    count: number;
+    countsByReason: Record<string, number>;
+    items: Array<{
+      path: string;
+      reason: string;
+    }>;
+  };
+  mandatorySensitive: {
+    count: number;
+    items: Array<{
+      path: string;
+      reason: 'sensitive-file';
+    }>;
+  };
+  userIgnoreRules: {
+    activeRuleCount: number;
+    postTraversalExcludedCount: number;
+    rules: HashedIgnoreRuleAudit[];
+  };
+  repositoryIgnore: {
+    respectGitignore: boolean;
+    excludedCount: number;
+  };
 }
 
 export interface SecuritySummary {
@@ -78,12 +133,76 @@ export type SelectionReasonCode =
   | 'local-importer-dependency'
   | 'test-intent-match';
 
+export type GraphEdgeKind =
+  | 'ts-relative'
+  | 'py-import'
+  | 'java-import'
+  | 'java-same-package'
+  | 'sql-lineage'
+  | 'dbt-ref';
+
+export type RelationshipKind =
+  | 'primary-implementation'
+  | 'direct-dependency'
+  | 'direct-caller'
+  | 'direct-regression-test'
+  | 'incidental-test'
+  | 'incidental-lexical'
+  | 'documentation'
+  | 'unmatched';
+
+export type OmissionReasonCode =
+  | 'no-query-or-graph-match'
+  | 'below-score-cutoff'
+  | 'non-code-insufficient-lexical'
+  | 'test-without-query-match'
+  | 'exceeded-remaining-budget'
+  | 'blocked-by-monotonic-prefix';
+
+export interface DependencyEdgeSummary {
+  peerPath: string;
+  direction: 'imports' | 'imported-by';
+  edgeKind: GraphEdgeKind;
+  hop: 1 | 2;
+}
+
 export interface FileSelectionDecision {
   path: string;
+  rank?: number;
   score: number;
+  lexicalScore?: number;
+  graphBoost?: number;
+  relationshipKind?: RelationshipKind;
   reasons: SelectionReasonCode[];
+  dependencyEdges?: DependencyEdgeSummary[];
   matchedTerms?: string[];
   supportingPaths?: string[];
+  estimatedFileTokens?: number;
+  utilityDensity?: number;
+  availableBudgetAtEvaluation?: number | null;
+  marginalPacketTokens?: number | null;
+  fitted?: boolean;
+}
+
+export interface OmittedFileDecision {
+  path: string;
+  stage: 'eligibility' | 'packing';
+  rank: number | null;
+  score: number;
+  lexicalScore: number;
+  graphBoost: number;
+  relationshipKind: RelationshipKind;
+  reasons: SelectionReasonCode[];
+  dependencyEdges?: DependencyEdgeSummary[];
+  matchedTerms?: string[];
+  supportingPaths?: string[];
+  estimatedFileTokens: number;
+  utilityDensity: number | null;
+  availableBudgetAtEvaluation: number | null;
+  marginalPacketTokens: number | null;
+  fitted: boolean | null;
+  omissionReason: OmissionReasonCode;
+  blockedByPath?: string;
 }
 
 export interface ManifestSelectionMetadata {
@@ -92,7 +211,10 @@ export interface ManifestSelectionMetadata {
   taskQueryHash: string;
   candidateCount: number;
   selectedCount: number;
+  omittedCount?: number;
+  prefixHaltedAt?: string | null;
   decisions: FileSelectionDecision[];
+  omissions?: OmittedFileDecision[];
   tokenBudget?: {
     maxOutputTokens: number | null;
     selectedTokens: number;
@@ -103,6 +225,8 @@ export interface ManifestSelectionMetadata {
 export interface DryRunResult {
   files: FileInfo[];
   totalTokens: number;
+  contentTokensSum?: number;
+  framingOverheadTokens?: number;
   estimatedCost: number | null;
   modelId: string;
   modelName: string;
@@ -121,6 +245,8 @@ export interface ProcessResult {
   output: string;
   markdown: string; // Alias for backward compatibility
   totalTokens: number;
+  contentTokensSum?: number;
+  framingOverheadTokens?: number;
   estimatedCost: number | null;
   format: OutputFormat;
   modelId: string;

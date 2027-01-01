@@ -1,9 +1,16 @@
 import * as crypto from 'crypto';
-import { DryRunResult, ManifestSelectionMetadata, ProcessResult, SkippedFile } from './types.js';
+import {
+  DryRunResult,
+  IgnoreAuditReport,
+  ManifestExclusionBreakdown,
+  ManifestSelectionMetadata,
+  ProcessResult,
+  SkippedFile,
+} from './types.js';
 import { TOKENIZER_ENCODING, getEffectiveInputCostPerMillion, getModelPricing } from './tokenizer.js';
 import { generateOutput } from './processor.js';
 
-export const MANIFEST_SCHEMA_VERSION = '1.1.0';
+export const MANIFEST_SCHEMA_VERSION = '1.2.0';
 export const TOOL_VERSION = '0.2.0';
 
 export interface ManifestSchema {
@@ -22,6 +29,8 @@ export interface ManifestSchema {
     tokenizer: string;
     isProxy: boolean;
     totalTokens: number;
+    contentTokensSum: number;
+    framingOverheadTokens: number;
     label: string;
   };
   pricing: {
@@ -68,6 +77,7 @@ export interface ManifestSchema {
       reason: string;
     }>;
   };
+  exclusionBreakdown: ManifestExclusionBreakdown;
   artifact: {
     sha256: string;
   };
@@ -83,6 +93,8 @@ export interface BuildManifestOptions {
   rawOutput?: string;
   /** Number of validated candidate files before optional task-aware selection */
   candidateFilesCount?: number;
+  /** Optional privacy-preserving audit metadata for ignore rules and .gitignore counts */
+  ignoreAudit?: IgnoreAuditReport;
 }
 
 /**
@@ -115,6 +127,50 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
       path: e.path,
       reason: e.reason,
     }));
+
+  // Partition scanner exclusions vs mandatory sensitive-file exclusions
+  const mandatorySensitiveItems: Array<{ path: string; reason: 'sensitive-file' }> = [];
+  const scannerItems: Array<{ path: string; reason: string }> = [];
+  const scannerCountsByReason: Record<string, number> = {};
+  for (const item of sortedExclusions) {
+    if (item.reason === 'sensitive-file') {
+      mandatorySensitiveItems.push({ path: item.path, reason: 'sensitive-file' });
+    } else {
+      scannerItems.push(item);
+      scannerCountsByReason[item.reason] = (scannerCountsByReason[item.reason] || 0) + 1;
+    }
+  }
+
+  const ignoreAudit: IgnoreAuditReport = options.ignoreAudit ?? {
+    userIgnoreRules: {
+      activeRuleCount: 0,
+      postTraversalExcludedCount: 0,
+      rules: [],
+    },
+    repositoryIgnore: {
+      respectGitignore: true,
+      excludedCount: 0,
+    },
+  };
+
+  const exclusionBreakdown: ManifestExclusionBreakdown = {
+    scanner: {
+      count: scannerItems.length,
+      countsByReason: scannerCountsByReason,
+      items: scannerItems,
+    },
+    mandatorySensitive: {
+      count: mandatorySensitiveItems.length,
+      items: mandatorySensitiveItems,
+    },
+    userIgnoreRules: ignoreAudit.userIgnoreRules,
+    repositoryIgnore: ignoreAudit.repositoryIgnore,
+  };
+
+  const contentTokensSum = result.contentTokensSum
+    ?? fileEntries.reduce((acc, f) => acc + f.tokens, 0);
+  const framingOverheadTokens = result.framingOverheadTokens
+    ?? (result.totalTokens - contentTokensSum);
 
   // Artifact hash
   let artifactOutput = '';
@@ -154,6 +210,8 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
       tokenizer: TOKENIZER_ENCODING,
       isProxy: result.isProxy,
       totalTokens: result.totalTokens,
+      contentTokensSum,
+      framingOverheadTokens,
       label: tokenLabel,
     },
     pricing: {
@@ -192,6 +250,7 @@ export function buildManifest(options: BuildManifestOptions): ManifestSchema {
       countsByReason,
       items: sortedExclusions,
     },
+    exclusionBreakdown,
     artifact: {
       sha256: artifactSha256,
     },

@@ -23,7 +23,7 @@
     },
     "schemaVersion": {
       "type": "string",
-      "enum": ["1.0.0", "1.1.0"]
+      "enum": ["1.0.0", "1.1.0", "1.2.0"]
     },
     "tool": {
       "type": "object",
@@ -69,6 +69,13 @@
         "totalTokens": {
           "type": "integer",
           "minimum": 0
+        },
+        "contentTokensSum": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "framingOverheadTokens": {
+          "type": "integer"
         },
         "label": {
           "type": "string"
@@ -276,6 +283,142 @@
       },
       "additionalProperties": false
     },
+    "exclusionBreakdown": {
+      "type": "object",
+      "required": ["scanner", "mandatorySensitive", "userIgnoreRules", "repositoryIgnore"],
+      "properties": {
+        "scanner": {
+          "type": "object",
+          "required": ["count", "countsByReason", "items"],
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "countsByReason": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "reason"],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "mandatorySensitive": {
+          "type": "object",
+          "required": ["count", "items"],
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "reason"],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": ["sensitive-file"]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "userIgnoreRules": {
+          "type": "object",
+          "required": ["activeRuleCount", "postTraversalExcludedCount", "rules"],
+          "properties": {
+            "activeRuleCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "postTraversalExcludedCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "ruleId",
+                  "source",
+                  "patternSha256",
+                  "isNegation",
+                  "prunedAtTraversal",
+                  "postTraversalMatchedCount"
+                ],
+                "properties": {
+                  "ruleId": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": ["config", "cli"]
+                  },
+                  "patternSha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "isNegation": {
+                    "type": "boolean"
+                  },
+                  "prunedAtTraversal": {
+                    "type": "boolean"
+                  },
+                  "postTraversalMatchedCount": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "repositoryIgnore": {
+          "type": "object",
+          "required": ["respectGitignore", "excludedCount"],
+          "properties": {
+            "respectGitignore": {
+              "type": "boolean"
+            },
+            "excludedCount": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "artifact": {
       "type": "object",
       "required": ["sha256"],
@@ -317,6 +460,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "omittedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prefixHaltedAt": {
+          "type": ["string", "null"]
+        },
         "decisions": {
           "type": "array",
           "items": {
@@ -326,9 +476,34 @@
               "path": {
                 "type": "string"
               },
+              "rank": {
+                "type": "integer",
+                "minimum": 1
+              },
               "score": {
                 "type": "number",
                 "minimum": 0
+              },
+              "lexicalScore": {
+                "type": "number",
+                "minimum": 0
+              },
+              "graphBoost": {
+                "type": "number",
+                "minimum": 0
+              },
+              "relationshipKind": {
+                "type": "string",
+                "enum": [
+                  "primary-implementation",
+                  "direct-dependency",
+                  "direct-caller",
+                  "direct-regression-test",
+                  "incidental-test",
+                  "incidental-lexical",
+                  "documentation",
+                  "unmatched"
+                ]
               },
               "reasons": {
                 "type": "array",
@@ -343,6 +518,38 @@
                   ]
                 }
               },
+              "dependencyEdges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["peerPath", "direction", "edgeKind", "hop"],
+                  "properties": {
+                    "peerPath": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": ["imports", "imported-by"]
+                    },
+                    "edgeKind": {
+                      "type": "string",
+                      "enum": [
+                        "ts-relative",
+                        "py-import",
+                        "java-import",
+                        "java-same-package",
+                        "sql-lineage",
+                        "dbt-ref"
+                      ]
+                    },
+                    "hop": {
+                      "type": "integer",
+                      "enum": [1, 2]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
               "matchedTerms": {
                 "type": "array",
                 "items": {
@@ -354,6 +561,174 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "estimatedFileTokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "utilityDensity": {
+                "type": "number",
+                "minimum": 0
+              },
+              "availableBudgetAtEvaluation": {
+                "type": ["integer", "null"],
+                "minimum": 0
+              },
+              "marginalPacketTokens": {
+                "type": ["integer", "null"]
+              },
+              "fitted": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "omissions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "stage",
+              "rank",
+              "score",
+              "lexicalScore",
+              "graphBoost",
+              "relationshipKind",
+              "reasons",
+              "estimatedFileTokens",
+              "utilityDensity",
+              "availableBudgetAtEvaluation",
+              "marginalPacketTokens",
+              "fitted",
+              "omissionReason"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string",
+                "enum": ["eligibility", "packing"]
+              },
+              "rank": {
+                "type": ["integer", "null"],
+                "minimum": 1
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0
+              },
+              "lexicalScore": {
+                "type": "number",
+                "minimum": 0
+              },
+              "graphBoost": {
+                "type": "number",
+                "minimum": 0
+              },
+              "relationshipKind": {
+                "type": "string",
+                "enum": [
+                  "primary-implementation",
+                  "direct-dependency",
+                  "direct-caller",
+                  "direct-regression-test",
+                  "incidental-test",
+                  "incidental-lexical",
+                  "documentation",
+                  "unmatched"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "path-term-match",
+                    "content-term-match",
+                    "local-import-dependency",
+                    "local-importer-dependency",
+                    "test-intent-match"
+                  ]
+                }
+              },
+              "dependencyEdges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["peerPath", "direction", "edgeKind", "hop"],
+                  "properties": {
+                    "peerPath": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": ["imports", "imported-by"]
+                    },
+                    "edgeKind": {
+                      "type": "string",
+                      "enum": [
+                        "ts-relative",
+                        "py-import",
+                        "java-import",
+                        "java-same-package",
+                        "sql-lineage",
+                        "dbt-ref"
+                      ]
+                    },
+                    "hop": {
+                      "type": "integer",
+                      "enum": [1, 2]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "matchedTerms": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "supportingPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "estimatedFileTokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "utilityDensity": {
+                "type": ["number", "null"],
+                "minimum": 0
+              },
+              "availableBudgetAtEvaluation": {
+                "type": ["integer", "null"],
+                "minimum": 0
+              },
+              "marginalPacketTokens": {
+                "type": ["integer", "null"]
+              },
+              "fitted": {
+                "type": ["boolean", "null"]
+              },
+              "omissionReason": {
+                "type": "string",
+                "enum": [
+                  "no-query-or-graph-match",
+                  "below-score-cutoff",
+                  "non-code-insufficient-lexical",
+                  "test-without-query-match",
+                  "exceeded-remaining-budget",
+                  "blocked-by-monotonic-prefix"
+                ]
+              },
+              "blockedByPath": {
+                "type": "string"
               }
             },
             "additionalProperties": false
@@ -379,6 +754,105 @@
       },
       "additionalProperties": false
     }
+  },
+  "if": {
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "const": "1.2.0"
+      }
+    },
+    "required": ["schemaVersion"]
+  },
+  "then": {
+    "type": "object",
+    "properties": {
+      "exclusionBreakdown": {
+        "type": "object"
+      },
+      "tokenAccounting": {
+        "type": "object",
+        "properties": {
+          "contentTokensSum": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "framingOverheadTokens": {
+            "type": "integer"
+          }
+        },
+        "required": ["contentTokensSum", "framingOverheadTokens"]
+      },
+      "selection": {
+        "type": "object",
+        "properties": {
+          "omittedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "prefixHaltedAt": {
+            "type": ["string", "null"]
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rank": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "lexicalScore": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "graphBoost": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "relationshipKind": {
+                  "type": "string"
+                },
+                "estimatedFileTokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "utilityDensity": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "availableBudgetAtEvaluation": {
+                  "type": ["integer", "null"],
+                  "minimum": 0
+                },
+                "marginalPacketTokens": {
+                  "type": ["integer", "null"]
+                },
+                "fitted": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "rank",
+                "lexicalScore",
+                "graphBoost",
+                "relationshipKind",
+                "estimatedFileTokens",
+                "utilityDensity",
+                "availableBudgetAtEvaluation",
+                "marginalPacketTokens",
+                "fitted"
+              ]
+            }
+          },
+          "omissions": {
+            "type": "array"
+          }
+        },
+        "required": ["omittedCount", "prefixHaltedAt", "omissions"]
+      }
+    },
+    "required": ["exclusionBreakdown"]
   },
   "additionalProperties": false
 }

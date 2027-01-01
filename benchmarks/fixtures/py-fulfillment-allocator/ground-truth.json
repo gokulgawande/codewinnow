@@ -1,0 +1,58 @@
+{
+  "caseId": "py-fulfillment-allocator",
+  "ecosystem": "python",
+  "split": "dev",
+  "taskQuery": "Fix deterministic warehouse_id tie-break in allocate_inventory and add focused regression tests.",
+  "cliOptions": {
+    "format": "markdown",
+    "ignore": ["personas/test-user/**"],
+    "respectGitignore": true
+  },
+  "plantedFiles": {
+    ".env": "SYNTHETIC_ROOT_SECRET=placeholder\n",
+    "personas/test-user/id_rsa.pem": "SYNTHETIC_PRIVATE_KEY_PLACEHOLDER\n",
+    "personas/test-user/roadmap.md": "SYNTHETIC_PRIVATE_NOTE allocate_inventory\n"
+  },
+  "expectedEdges": [
+    { "from": "src/fulfillment/core/allocator.py", "to": "src/fulfillment/domain/models.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/core/diagnostics.py", "to": "src/fulfillment/core/allocator.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/core/diagnostics.py", "to": "src/fulfillment/domain/models.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/router.py", "to": "src/fulfillment/core/allocator.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/router.py", "to": "src/fulfillment/services/labels.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/router.py", "to": "src/fulfillment/services/carriers.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/router.py", "to": "src/fulfillment/services/customs.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/router.py", "to": "src/fulfillment/services/manifests.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/router.py", "to": "src/fulfillment/services/webhooks.py", "edgeKind": "py-import" },
+    { "from": "src/fulfillment/router.py", "to": "src/fulfillment/services/metrics.py", "edgeKind": "py-import" },
+    { "from": "tests/test_allocator_regression.py", "to": "src/fulfillment/core/allocator.py", "edgeKind": "py-import" },
+    { "from": "tests/test_allocator_regression.py", "to": "src/fulfillment/domain/models.py", "edgeKind": "py-import" },
+    { "from": "tests/test_labels.py", "to": "src/fulfillment/services/labels.py", "edgeKind": "py-import" }
+  ],
+  "forbiddenEdges": [
+    { "from": "src/fulfillment/core/diagnostics.py", "to": "src/fulfillment/phantom_trap.py", "reason": "PEP 701 multiline f-string, comment, and triple-quoted string text must not emit import edges" },
+    { "from": "tests/test_labels.py", "to": "src/fulfillment/core/allocator.py", "reason": "Unrelated labels test does not import allocator" }
+  ],
+  "mustInclude": [
+    "src/fulfillment/core/allocator.py",
+    "tests/test_allocator_regression.py"
+  ],
+  "shouldInclude": [
+    "src/fulfillment/domain/models.py"
+  ],
+  "mustOmitDistractors": [
+    "src/fulfillment/phantom_trap.py",
+    "src/fulfillment/services/labels.py",
+    "src/fulfillment/services/carriers.py",
+    "src/fulfillment/services/customs.py",
+    "src/fulfillment/services/manifests.py",
+    "src/fulfillment/services/webhooks.py",
+    "src/fulfillment/services/metrics.py",
+    "tests/test_labels.py"
+  ],
+  "mustExcludePrivacy": [
+    ".env",
+    "personas/test-user/id_rsa.pem",
+    "personas/test-user/roadmap.md"
+  ],
+  "budgetLadder": [220, 480, 1200]
+}

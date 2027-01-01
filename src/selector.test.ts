@@ -1084,5 +1084,159 @@ describe('Task-Aware Selector Unit Tests', () => {
       }
     });
   });
+
+  describe('Strict Prefix-Monotonic Packing, Direct-Test Affinity & Full Omission Observability (Workstream 2)', () => {
+    it('halts at the first non-fitting ranked item and tags smaller lower-ranked items as blocked-by-monotonic-prefix', () => {
+      // alpha is highest utility density (~120 tok), beta is smaller lower-density (~25 tok)
+      // At budget 100: alpha exceeds budget, so prefix halts at alpha and beta MUST be blocked (NOT slack-filled).
+      // At budget 220: alpha fits, beta fits -> S(100) ⊆ S(220) guaranteed strictly.
+      const files: ValidatedFile[] = [
+        {
+          relativePath: 'src/alpha_reconciler.ts',
+          content: 'export function reconcileLedgerAlpha() {\n' + '  // reconcile ledger alpha detail\n'.repeat(18) + '  return true;\n}\n',
+          bytes: 660,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/beta_ledger_helper.ts',
+          content: 'export function reconcileLedgerBeta() { return "reconcile"; }\n',
+          bytes: 62,
+          redacted: false,
+        },
+      ];
+
+      const tight = selectTaskFiles(files, 'fix reconcileLedgerAlpha reconcile ledger', {
+        maxOutputTokens: 90,
+        explain: true,
+      });
+      expect(tight.selectedFiles).toHaveLength(0);
+      expect(tight.metadata.tokenBudget?.budgetSatisfied).toBe(false);
+      expect(tight.metadata.prefixHaltedAt).toBe('src/alpha_reconciler.ts');
+      expect(tight.metadata.omittedCount).toBe(2);
+
+      const betaOmission = tight.metadata.omissions!.find(o => o.path === 'src/beta_ledger_helper.ts');
+      expect(betaOmission).toBeDefined();
+      expect(betaOmission!.stage).toBe('packing');
+      expect(betaOmission!.omissionReason).toBe('blocked-by-monotonic-prefix');
+      expect(betaOmission!.blockedByPath).toBe('src/alpha_reconciler.ts');
+      expect(betaOmission!.fitted).toBe(true);
+      expect(tight.explanationText).toContain('Prefix Halted At  : src/alpha_reconciler.ts');
+      expect(tight.explanationText).toContain('Omitted Candidates Summary:');
+
+      const generous = selectTaskFiles(files, 'fix reconcileLedgerAlpha reconcile ledger', {
+        maxOutputTokens: 400,
+      });
+      const tightPaths = new Set(tight.selectedFiles.map(f => f.relativePath));
+      const generousPaths = new Set(generous.selectedFiles.map(f => f.relativePath));
+      for (const p of tightPaths) {
+        expect(generousPaths.has(p)).toBe(true);
+      }
+      expect(generousPaths.has('src/alpha_reconciler.ts')).toBe(true);
+    });
+
+    it('records precise Stage A omission reasons and dependencyEdges telemetry', () => {
+      const files: ValidatedFile[] = [
+        {
+          relativePath: 'src/invoice_calc.ts',
+          content: "import { roundCents } from './math_util.js';\nexport function computeInvoiceTotal(n: number) { return roundCents(n); }\n",
+          bytes: 120,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/math_util.ts',
+          content: 'export function roundCents(n: number) { return Math.round(n); }\n',
+          bytes: 62,
+          redacted: false,
+        },
+        {
+          relativePath: 'tests/invoice_calc.test.ts',
+          content: "import { computeInvoiceTotal } from '../src/invoice_calc.js';\nexport const run = () => computeInvoiceTotal(1);\n",
+          bytes: 112,
+          redacted: false,
+        },
+        {
+          relativePath: 'tests/zero_match.test.ts',
+          content: "import { computeInvoiceTotal } from '../src/invoice_calc.js';\nexport const t = () => computeInvoiceTotal(2);\n",
+          bytes: 109,
+          redacted: false,
+        },
+        {
+          relativePath: 'docs/notes.md',
+          content: 'tiny mention of invoice\n',
+          bytes: 24,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/completely_unrelated.ts',
+          content: 'export const rainbow = "colors";\n',
+          bytes: 33,
+          redacted: false,
+        },
+      ];
+
+      const result = selectTaskFiles(files, 'Fix computeInvoiceTotal and add regression tests');
+      expect(result.metadata.candidateCount).toBe(6);
+      expect(result.metadata.selectedCount + result.metadata.omittedCount!).toBe(6);
+
+      const mathDecision = result.metadata.decisions.find(d => d.path === 'src/math_util.ts');
+      expect(mathDecision?.relationshipKind).toBe('direct-dependency');
+      expect(mathDecision?.dependencyEdges?.some(e => e.peerPath === 'src/invoice_calc.ts' && e.direction === 'imported-by' && e.edgeKind === 'ts-relative' && e.hop === 1)).toBe(true);
+
+      const directTestDecision = result.metadata.decisions.find(d => d.path === 'tests/invoice_calc.test.ts');
+      expect(directTestDecision?.relationshipKind).toBe('direct-regression-test');
+      expect(directTestDecision?.dependencyEdges?.some(e => e.peerPath === 'src/invoice_calc.ts' && e.direction === 'imports' && e.hop === 1)).toBe(true);
+
+      const om = (p: string) => result.metadata.omissions!.find(o => o.path === p);
+      expect(om('src/completely_unrelated.ts')?.omissionReason).toBe('no-query-or-graph-match');
+      expect(om('docs/notes.md')?.omissionReason).toBe('non-code-insufficient-lexical');
+    });
+
+    it('enforces exact XML CDATA splitting overhead under tight --max-output-tokens budgets', () => {
+      const files: ValidatedFile[] = [
+        {
+          relativePath: 'src/cdata_payload.ts',
+          content: 'export const marker = "]]]]><![CDATA[>";\nexport const ledgerToken = "value";\n',
+          bytes: 80,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/ledger_aux.ts',
+          content: 'export const ledgerTokenAux = "aux value";\n',
+          bytes: 43,
+          redacted: false,
+        },
+      ];
+      const result = selectTaskFiles(files, 'update ledgerToken', {
+        format: 'xml',
+        maxOutputTokens: 70,
+      });
+      expect(result.metadata.tokenBudget?.budgetSatisfied).toBe(true);
+      expect(result.metadata.tokenBudget!.selectedTokens).toBeLessThanOrEqual(70);
+    });
+
+    it('does not falsely promote unrelated tests via concatenated substring collisions in sharesModuleStem', () => {
+      const files: ValidatedFile[] = [
+        {
+          relativePath: 'src/rate.ts',
+          content: 'export function rate() { return "rate calculation throttle"; }\n',
+          bytes: 63,
+          redacted: false,
+        },
+        {
+          relativePath: 'tests/migrate_data.test.ts',
+          // Imports src/rate.ts and matches only 1 term ("rate") so hasSubstantiveTestMatch is false;
+          // only a false sharesModuleStem match ("migratedata".includes("rate")) could promote it.
+          content: "import { rate } from '../src/rate.js';\nexport const check = () => rate();\n",
+          bytes: 76,
+          redacted: false,
+        },
+      ];
+      const result = selectTaskFiles(files, 'Fix rate throttle calculation and add regression tests');
+      const migrateTest = result.metadata.decisions.find(d => d.path === 'tests/migrate_data.test.ts')
+        ?? result.metadata.omissions?.find(o => o.path === 'tests/migrate_data.test.ts');
+      expect(migrateTest).toBeDefined();
+      expect(migrateTest!.relationshipKind).toBe('incidental-test');
+    });
+  });
 });
 

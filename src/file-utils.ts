@@ -2,9 +2,39 @@ import { glob } from 'glob';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as crypto from 'crypto';
-import { FileInfo, SecuritySummary, SkippedFile, ValidatedFile } from './types.js';
+import _ignore, { type Ignore } from 'ignore';
+import {
+  FileInfo,
+  HashedIgnoreRuleAudit,
+  IgnoreAuditReport,
+  IgnoreRuleInput,
+  SecuritySummary,
+  SkippedFile,
+  ValidatedFile,
+} from './types.js';
 import { HierarchicalIgnore } from './ignore-engine.js';
 import { isSensitivePath, scanAndRedactContent } from './security.js';
+
+// NodeNext CJS/ESM interop helper for ignore
+const createIgnore = (typeof _ignore === 'function' ? _ignore : (_ignore as any).default) as (options?: any) => Ignore;
+
+export const HASHED_IGNORE_DOMAIN_PREFIX = 'codewinnow-ignore-v1:';
+
+export interface IgnoreAuditCollector {
+  ruleInputs?: IgnoreRuleInput[];
+  report?: IgnoreAuditReport;
+}
+
+/**
+ * Computes a domain-separated SHA-256 digest of a normalized ignore rule pattern
+ * so manifests can prove rule enforcement without exposing sensitive directory literals.
+ */
+export function hashIgnorePattern(normalizedPattern: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(HASHED_IGNORE_DOMAIN_PREFIX + normalizedPattern)
+    .digest('hex');
+}
 
 // Default patterns to always ignore across the repository
 const DEFAULT_IGNORE_PATTERNS = [
@@ -98,7 +128,8 @@ export async function getFiles(
   outputFilePath?: string,
   manifestFilePath?: string,
   maxTotalSize: number = 50 * 1024 * 1024, // 50MB default aggregate size
-  securitySummary?: SecuritySummary
+  securitySummary?: SecuritySummary,
+  ignoreAuditCollector?: IgnoreAuditCollector
 ): Promise<ValidatedFile[]> {
   const absoluteRoot = path.resolve(rootDir);
   let realRoot: string;
@@ -134,36 +165,128 @@ export async function getFiles(
     }
   }
 
+  const normalizeIgnorePattern = (pattern: string): string =>
+    pattern.trim().replace(/\\/g, '/').replace(/^(!?)\.\//, '$1');
+
+  // Ensure customIgnorePatterns and ignoreAuditCollector.ruleInputs cannot silently diverge
+  if (ignoreAuditCollector?.ruleInputs !== undefined && customIgnorePatterns.length > 0) {
+    const normArg = customIgnorePatterns
+      .map(normalizeIgnorePattern)
+      .filter(p => p.length > 0 && !p.startsWith('#'));
+    const normCollector = ignoreAuditCollector.ruleInputs
+      .map(entry => normalizeIgnorePattern(entry.pattern))
+      .filter(p => p.length > 0 && !p.startsWith('#'));
+    const sameLength = normArg.length === normCollector.length;
+    const sameOrder = sameLength && normArg.every((p, idx) => p === normCollector[idx]);
+    if (!sameOrder) {
+      throw new Error(
+        `Inconsistent ignore configuration: customIgnorePatterns (${normArg.length} effective rule(s)) and ignoreAuditCollector.ruleInputs (${normCollector.length} effective rule(s)) do not match after normalization.`
+      );
+    }
+  }
+
+  const effectiveCustomPatterns = customIgnorePatterns.length > 0
+    ? customIgnorePatterns
+    : (ignoreAuditCollector?.ruleInputs?.map(r => r.pattern) ?? []);
+
   // Initialize directory-aware hierarchical ignore engine
   const ignoreEngine = new HierarchicalIgnore(
     absoluteRoot,
     DEFAULT_IGNORE_PATTERNS,
-    customIgnorePatterns,
+    effectiveCustomPatterns,
     respectGitignore
   );
 
+  // Build normalized rule audit metadata without exposing literal private patterns
+  const rawRuleInputs: IgnoreRuleInput[] = ignoreAuditCollector?.ruleInputs
+    ? ignoreAuditCollector.ruleInputs
+    : effectiveCustomPatterns.map(pattern => ({ source: 'cli' as const, pattern }));
+  const normalizedRuleEntries = rawRuleInputs
+    .map(entry => ({
+      source: entry.source,
+      normalized: normalizeIgnorePattern(entry.pattern),
+    }))
+    .filter(entry => entry.normalized.length > 0 && !entry.normalized.startsWith('#'));
+
   // Prune default and explicit positive custom ignore subtrees during glob traversal
-  // when no negation (!) patterns are present in customIgnorePatterns.
-  const normalizedCustom = customIgnorePatterns
-    .map(p => p.trim().replace(/\\/g, '/').replace(/^(!?)\.\//, '$1'))
-    .filter(Boolean);
+  // when no negation (!) patterns are present in effectiveCustomPatterns.
+  const normalizedCustom = effectiveCustomPatterns
+    .map(normalizeIgnorePattern)
+    .filter(p => p.length > 0 && !p.startsWith('#'));
   const hasNegations = normalizedCustom.some(p => p.startsWith('!'));
+
+  // Determine whether a positive custom pattern can be reliably pruned as a directory subtree in glob
+  const isTraversalPrunablePositive = (pattern: string): boolean => {
+    if (pattern.startsWith('!')) return false;
+    const cleaned = pattern.replace(/^\/+/, '');
+    if (!cleaned) return false;
+    if (cleaned.endsWith('/**')) {
+      return !/[*?[\]{}]/.test(cleaned.slice(0, -3).replace(/^\*\*\//, ''));
+    }
+    if (cleaned.endsWith('/')) {
+      return !/[*?[\]{}]/.test(cleaned.slice(0, -1));
+    }
+    return !/[*?[\]{}]/.test(cleaned);
+  };
+
+  let cfgCounter = 0;
+  let cliCounter = 0;
+  const auditedRules: HashedIgnoreRuleAudit[] = normalizedRuleEntries.map(entry => {
+    const ruleId = entry.source === 'config'
+      ? `cfg-${String(++cfgCounter).padStart(3, '0')}`
+      : `cli-${String(++cliCounter).padStart(3, '0')}`;
+    return {
+      ruleId,
+      source: entry.source,
+      patternSha256: hashIgnorePattern(entry.normalized),
+      isNegation: entry.normalized.startsWith('!'),
+      prunedAtTraversal: !hasNegations && isTraversalPrunablePositive(entry.normalized),
+      postTraversalMatchedCount: 0,
+    };
+  });
+
+  // Cumulative ignore matchers attribute post-traversal global matches/negations to the deciding rule.
+  // Align with HierarchicalIgnore by keeping .git/** and node_modules/** immutable.
+  const immutablePatterns = ['.git/**', 'node_modules/**'];
+  const defaultIgnoreMatcher = createIgnore();
+  defaultIgnoreMatcher.add([...DEFAULT_IGNORE_PATTERNS, ...immutablePatterns]);
+  const cumulativeRuleMatchers: Ignore[] = [];
+  for (let idx = 0; idx < normalizedRuleEntries.length; idx++) {
+    const ig = createIgnore();
+    ig.add(DEFAULT_IGNORE_PATTERNS);
+    ig.add(normalizedRuleEntries.slice(0, idx + 1).map(e => e.normalized));
+    ig.add(immutablePatterns);
+    cumulativeRuleMatchers.push(ig);
+  }
+  let postTraversalExcludedCount = 0;
+  let repositoryIgnoreExcludedCount = 0;
+
   const expandedPositiveCustom = hasNegations
     ? []
     : normalizedCustom.flatMap(pattern => {
+        const isRootAnchored = pattern.startsWith('/');
         const cleaned = pattern.replace(/^\/+/, '');
         if (!cleaned) return [];
         if (cleaned.endsWith('/')) {
           const dir = cleaned.replace(/\/+$/, '');
-          return dir ? [dir, `${dir}/**`] : [];
+          if (!dir) return [];
+          const hasInnerSlash = dir.includes('/');
+          if (!isRootAnchored && !hasInnerSlash && !/[*?[\]{}]/.test(dir)) {
+            return [dir, `${dir}/**`, `**/${dir}`, `**/${dir}/**`];
+          }
+          return [dir, `${dir}/**`];
         }
         if (!/[*?[\]{}]/.test(cleaned)) {
+          const hasInnerSlash = cleaned.includes('/');
+          if (!isRootAnchored && !hasInnerSlash) {
+            return [cleaned, `${cleaned}/**`, `**/${cleaned}`, `**/${cleaned}/**`];
+          }
           return [cleaned, `${cleaned}/**`];
         }
         return [cleaned];
       });
   const globIgnorePatterns = hasNegations
-    ? ['.git/**', 'node_modules/**']
+    ? immutablePatterns
     : [...DEFAULT_IGNORE_PATTERNS, ...expandedPositiveCustom];
 
   // Find candidate files using glob
@@ -183,11 +306,31 @@ export async function getFiles(
   for (const file of files) {
     const normalizedPath = file.replace(/\\/g, '/');
 
+    // Determine which custom rule (if any) last flipped global ignore state for this path
+    let prevIgnored = defaultIgnoreMatcher.ignores(normalizedPath);
+    let lastFlipRuleIdx = -1;
+    for (let idx = 0; idx < cumulativeRuleMatchers.length; idx++) {
+      const currIgnored = cumulativeRuleMatchers[idx].ignores(normalizedPath);
+      if (currIgnored !== prevIgnored) {
+        lastFlipRuleIdx = idx;
+      }
+      prevIgnored = currIgnored;
+    }
+
     // 1. Explicit User Privacy & Default Global Exclusions
     // Evaluated BEFORE mandatory sensitive-file logging so private paths inside
     // user-excluded directories do not leak into CLI output or manifest exclusions.
     if (ignoreEngine.isGloballyIgnored(normalizedPath)) {
+      if (lastFlipRuleIdx >= 0 && !auditedRules[lastFlipRuleIdx].isNegation) {
+        auditedRules[lastFlipRuleIdx].postTraversalMatchedCount++;
+        auditedRules[lastFlipRuleIdx].prunedAtTraversal = false;
+        postTraversalExcludedCount++;
+      }
       continue;
+    }
+
+    if (lastFlipRuleIdx >= 0 && auditedRules[lastFlipRuleIdx].isNegation) {
+      auditedRules[lastFlipRuleIdx].postTraversalMatchedCount++;
     }
 
     // 2. Mandatory Sensitive File Check (Cannot be bypassed with --no-gitignore or .gitignore)
@@ -198,6 +341,7 @@ export async function getFiles(
 
     // 3. Repository .gitignore Hierarchy Check
     if (ignoreEngine.isIgnored(normalizedPath)) {
+      repositoryIgnoreExcludedCount++;
       continue;
     }
 
@@ -292,6 +436,20 @@ export async function getFiles(
       }
       continue;
     }
+  }
+
+  if (ignoreAuditCollector) {
+    ignoreAuditCollector.report = {
+      userIgnoreRules: {
+        activeRuleCount: auditedRules.length,
+        postTraversalExcludedCount,
+        rules: auditedRules,
+      },
+      repositoryIgnore: {
+        respectGitignore,
+        excludedCount: repositoryIgnoreExcludedCount,
+      },
+    };
   }
 
   return validatedFiles.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
