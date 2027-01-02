@@ -5,7 +5,7 @@ import { resolvePythonGraphEdges } from './python-resolver.js';
 import { resolveJavaGraphEdges } from './java-resolver.js';
 
 export { type LocalDependencyGraph, makeEdgeKey, addGraphEdge } from './types.js';
-export { type PythonImportRef, discoverPythonRoots, stripPythonCommentsAndStrings, parsePythonImports } from './python-resolver.js';
+export { type PythonImportRef, stripPythonCommentsAndStrings, parsePythonImports } from './python-resolver.js';
 export {
   type JavaSourceSpan,
   type JavaPackageDecl,

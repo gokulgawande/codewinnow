@@ -6,11 +6,11 @@ import { ValidatedFile } from '../types.js';
 import { getFiles } from '../file-utils.js';
 import {
   buildLocalDependencyGraph,
-  discoverPythonRoots,
   makeEdgeKey,
   parsePythonImports,
   stripPythonCommentsAndStrings,
 } from './index.js';
+import { discoverPythonRoots } from './python-resolver.js';
 import { isTestFile } from '../selector.js';
 
 function makePyFile(relativePath: string, content: string): ValidatedFile {
@@ -23,8 +23,8 @@ function makePyFile(relativePath: string, content: string): ValidatedFile {
   };
 }
 
-describe('Python Resolver — Reliability Regressions', () => {
-  it('prunes .venv, venv, __pycache__, caches, and *.egg-info at root and nested paths (and supports negation)', async () => {
+describe('Python Resolver — Reliability Slice 1 Regressions', () => {
+  it('prunes .venv, venv, __pycache__, caches, *.egg-info, .tox, .nox, and htmlcov at any depth and supports negation', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-py-ignore-'));
     try {
       const ignoredPaths = [
@@ -37,6 +37,9 @@ describe('Python Resolver — Reliability Regressions', () => {
         'packages/api/.mypy_cache/3.12/mod.py',
         '.ruff_cache/0.5/entry.py',
         'src/my_pkg.egg-info/PKG-INFO.py',
+        '.tox/py312/lib/site-packages/toxmod.py',
+        'packages/api/.nox/test/lib/noxmod.py',
+        'htmlcov/index.py',
       ];
       for (const rel of ignoredPaths) {
         const full = path.join(tmp, rel);
@@ -49,9 +52,16 @@ describe('Python Resolver — Reliability Regressions', () => {
       const files = await getFiles(tmp);
       expect(files.map(f => f.relativePath)).toEqual(['src/my_pkg/app.py']);
 
-      // Explicit user negation re-includes venv files when needed
-      const reincluded = await getFiles(tmp, ['!**/venv/**']);
-      expect(reincluded.map(f => f.relativePath).sort()).toEqual([
+      // Explicit user negations re-include both .venv and venv when requested
+      const reincludedDotVenv = await getFiles(tmp, ['!**/.venv/**']);
+      expect(reincludedDotVenv.map(f => f.relativePath).sort()).toEqual([
+        '.venv/lib/site-packages/pkg.py',
+        'packages/api/.venv/lib/dep.py',
+        'src/my_pkg/app.py',
+      ]);
+
+      const reincludedVenv = await getFiles(tmp, ['!**/venv/**']);
+      expect(reincludedVenv.map(f => f.relativePath).sort()).toEqual([
         'src/my_pkg/app.py',
         'venv/lib/other.py',
       ]);
@@ -60,8 +70,8 @@ describe('Python Resolver — Reliability Regressions', () => {
     }
   });
 
-  it('prevents virtualenv copies from causing ambiguous Python resolution', async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-py-venv-ambig-'));
+  it('excludes .venv copies during scanning so project imports resolve cleanly', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-py-venv-scan-'));
     try {
       fs.mkdirSync(path.join(tmp, 'src/app'), { recursive: true });
       fs.mkdirSync(path.join(tmp, '.venv/lib/python3.12/site-packages/app'), { recursive: true });
@@ -70,6 +80,7 @@ describe('Python Resolver — Reliability Regressions', () => {
       fs.writeFileSync(path.join(tmp, '.venv/lib/python3.12/site-packages/app/models.py'), 'class User:\n    pass\n');
 
       const files = await getFiles(tmp);
+      expect(files.some(f => f.relativePath.startsWith('.venv/'))).toBe(false);
       const graph = buildLocalDependencyGraph(files);
       expect(Array.from(graph.imports.get('src/app/main.py')!)).toEqual(['src/app/models.py']);
     } finally {
@@ -77,40 +88,60 @@ describe('Python Resolver — Reliability Regressions', () => {
     }
   });
 
-  it('discovers nested src/ and descriptor-backed monorepo Python roots while skipping test fixtures', () => {
+  it('discovers nested src/, constrained descriptor roots, and hybrid flat+src layouts while skipping non-production trees', () => {
     const fileSet = new Set([
       'packages/api/pyproject.toml',
       'packages/api/src/api/models.py',
       'packages/api/src/api/main.PY',
       'packages/worker/pyproject.toml',
+      'packages/worker/worker/__init__.py',
       'packages/worker/worker/jobs.py',
-      'backend/src/svc/handler.py',
+      'packages/hybrid/pyproject.toml',
+      'packages/hybrid/flat_helper.py',
+      'packages/hybrid/src/hybrid/core.py',
+      'lib/pyproject.toml',
+      'lib/src/libpkg/mod.py',
+      'tools/pyproject.toml', // tooling-only config: no .py or <pkg>/__init__.py -> NOT a root
+      'backend/SRC/svc/handler.py', // case-insensitive src segment
       'tests/fixtures/sample/src/fake.py',
       'tests/fixtures/sample/pyproject.toml',
+      'examples/demo/src/demo/app.py',
+      'fixtures/alt/src/alt/mod.py',
+      'vendor/third/src/third/lib.py',
+      'third_party/ext/src/ext/mod.py',
     ]);
     expect(discoverPythonRoots(fileSet)).toEqual([
       '',
-      'backend/src',
+      'backend/SRC',
+      'lib/src',
       'packages/api/src',
+      'packages/hybrid',
+      'packages/hybrid/src',
       'packages/worker',
     ]);
 
     const files: ValidatedFile[] = [
       makePyFile('packages/api/pyproject.toml', '[project]\nname = "api"\n'),
       makePyFile('packages/api/src/api/models.py', 'class User:\n    pass\n'),
-      makePyFile('packages/api/src/api/main.py', 'from api.models import User\n'),
-      makePyFile('packages/api/tests/test_main.py', 'from api.main import User\n'),
+      // Uppercase .PY triggers root discovery AND resolves its own import
+      makePyFile('packages/api/src/api/main.PY', 'from api.models import User\n'),
+      makePyFile('packages/api/tests/test_main.py', 'from api.models import User\n'),
       makePyFile('packages/worker/pyproject.toml', '[project]\nname = "worker"\n'),
+      makePyFile('packages/worker/worker/__init__.py', ''),
+      // Documented cross-package layout heuristic: unique target in another discovered package root
       makePyFile('packages/worker/worker/jobs.py', 'from api.models import User\n'),
       makePyFile('packages/worker/worker/runner.py', 'from worker.jobs import User\n'),
-      makePyFile('tests/fixtures/sample/src/api/models.py', 'class Fake:\n    pass\n'),
+      // Hybrid flat+src resolves both layouts inside same package
+      makePyFile('packages/hybrid/pyproject.toml', ''),
+      makePyFile('packages/hybrid/flat_helper.py', 'H = 1\n'),
+      makePyFile('packages/hybrid/src/hybrid/core.py', 'import flat_helper\n'),
     ];
     const graph = buildLocalDependencyGraph(files);
-    expect(Array.from(graph.imports.get('packages/api/src/api/main.py')!)).toEqual([
+    expect(Array.from(graph.imports.get('packages/api/src/api/main.PY')!)).toEqual([
       'packages/api/src/api/models.py',
     ]);
     expect(Array.from(graph.imports.get('packages/api/tests/test_main.py')!)).toEqual([
-      'packages/api/src/api/main.py',
+      'packages/api/src/api/models.py',
     ]);
     expect(Array.from(graph.imports.get('packages/worker/worker/jobs.py')!)).toEqual([
       'packages/api/src/api/models.py',
@@ -118,17 +149,51 @@ describe('Python Resolver — Reliability Regressions', () => {
     expect(Array.from(graph.imports.get('packages/worker/worker/runner.py')!)).toEqual([
       'packages/worker/worker/jobs.py',
     ]);
-    expect(graph.edgeKinds?.get(makeEdgeKey('packages/api/src/api/main.py', 'packages/api/src/api/models.py'))).toBe('py-import');
+    expect(Array.from(graph.imports.get('packages/hybrid/src/hybrid/core.py')!)).toEqual([
+      'packages/hybrid/flat_helper.py',
+    ]);
+    expect(
+      graph.edgeKinds?.get(makeEdgeKey('packages/api/src/api/main.PY', 'packages/api/src/api/models.py'))
+    ).toBe('py-import');
   });
 
-  it('abstains when distinct monorepo roots expose the same dotted module path', () => {
+  it('resolves own-package collisions locally while abstaining for neutral cross-package importers', () => {
     const files: ValidatedFile[] = [
       makePyFile('packages/a/src/shared/util.py', 'X = 1\n'),
       makePyFile('packages/b/src/shared/util.py', 'X = 2\n'),
       makePyFile('packages/a/src/app.py', 'import shared.util\n'),
+      makePyFile('packages/a/tests/test_app.py', 'import shared.util\n'),
+      makePyFile('packages/c/src/neutral.py', 'import shared.util\n'),
     ];
     const graph = buildLocalDependencyGraph(files);
-    expect(graph.imports.get('packages/a/src/app.py')?.size).toBe(0);
+    // Locality: packages/a importer prefers packages/a/src/shared/util.py over packages/b
+    expect(Array.from(graph.imports.get('packages/a/src/app.py')!)).toEqual([
+      'packages/a/src/shared/util.py',
+    ]);
+    expect(Array.from(graph.imports.get('packages/a/tests/test_app.py')!)).toEqual([
+      'packages/a/src/shared/util.py',
+    ]);
+    // Neutral 3rd package with two equally-remote matches still abstains
+    expect(graph.imports.get('packages/c/src/neutral.py')?.size).toBe(0);
+  });
+
+  it('prevents unrelated examples/fixtures/vendor/nested-package trees from deleting root edges', () => {
+    const files: ValidatedFile[] = [
+      makePyFile('app.py', 'import shared.util\n'),
+      makePyFile('shared/util.py', 'REAL = True\n'),
+      makePyFile('examples/demo/src/shared/util.py', 'EXAMPLE = True\n'),
+      makePyFile('fixtures/sample/src/shared/util.py', 'FIXTURE = True\n'),
+      makePyFile('vendor/lib/src/shared/util.py', 'VENDOR = True\n'),
+      makePyFile('third_party/ext/src/shared/util.py', 'THIRD_PARTY = True\n'),
+      makePyFile('packages/other/src/shared/util.py', 'OTHER_PKG = True\n'),
+    ];
+    const graph = buildLocalDependencyGraph(files);
+    expect(Array.from(graph.imports.get('app.py')!)).toEqual(['shared/util.py']);
+  });
+
+  it('normalizes ./ and duplicate // separators consistently during root discovery and resolution', () => {
+    const fileSet = new Set(['./packages//api/src/api/models.py', 'packages/api//pyproject.toml']);
+    expect(discoverPythonRoots(fileSet)).toEqual(['', 'packages/api/src']);
   });
 
   it('prefers package __init__.py over sibling module .py per CPython import precedence', () => {
@@ -160,14 +225,16 @@ describe('Python Resolver — Reliability Regressions', () => {
     ]);
   });
 
-  it('tracks bracket and brace depth when joining lines and splitting semicolons', () => {
+  it('tracks bracket and brace depth so semicolons inside [] or {} do not fabricate imports', () => {
+    // Without bracketDepth/braceDepth, `; import fake_if_split_*` would split into a false import statement
     const src = [
-      'MAPPING = {',
-      '  "k": 1;  # fake; import fake_in_brace',
+      'X = {',
+      '  "k": 1',
+      '  ; import fake_if_split_in_brace',
       '}',
-      'ITEMS = [',
-      '  1,',
-      '  2',
+      'Y = [',
+      '  foo',
+      '  ; import fake_if_split_in_bracket',
       ']; import real_after_bracket',
       'import real_a; import real_b',
     ].join('\n');
@@ -186,25 +253,64 @@ describe('Python Resolver — Reliability Regressions', () => {
     expect(isTestFile('src/app.py')).toBe(false);
   });
 
-  it('is deterministic across input permutations and Windows backslash paths', () => {
+  it('emits identical unsorted edge order across input permutations and Windows backslash paths', () => {
     const baseFiles: ValidatedFile[] = [
       makePyFile('packages/api/pyproject.toml', ''),
-      makePyFile('packages/api/src/api/core.py', 'def run():\n    return 1\n'),
-      makePyFile('packages/api/src/api/entry.py', 'from api.core import run\n'),
-      makePyFile('packages/api/tests/test_entry.py', 'from api.entry import run\n'),
+      makePyFile('packages/api/src/api/alpha.py', 'A = 1\n'),
+      makePyFile('packages/api/src/api/zeta.py', 'Z = 2\n'),
+      makePyFile('packages/api/src/api/entry.py', 'import api.zeta\nimport api.alpha\n'),
+      makePyFile('packages/api/tests/test_entry.py', 'from api.entry import *\n'),
     ];
-    const serialize = (arr: ValidatedFile[]) => {
+    const serializeRawOrder = (arr: ValidatedFile[]) => {
       const g = buildLocalDependencyGraph(arr);
-      const edges: string[] = [];
+      const rows: string[] = [];
       for (const [from, tos] of g.imports.entries()) {
         for (const to of tos) {
-          edges.push(`${from.replace(/\\/g, '/')}->${to.replace(/\\/g, '/')}`);
+          rows.push(`${from.replace(/\\/g, '/')}->${to.replace(/\\/g, '/')}`);
         }
       }
-      return edges.sort();
+      // Assert raw insertion order of entry's outgoing edges (not masked by sorting)
+      return {
+        entryOut: Array.from(g.imports.get('packages/api/src/api/entry.py') || []).map(p =>
+          p.replace(/\\/g, '/')
+        ),
+        sortedAll: rows.sort(),
+      };
     };
-    const ref = serialize(baseFiles);
-    expect(serialize([...baseFiles].reverse())).toEqual(ref);
-    expect(serialize(baseFiles.map(f => ({ ...f, relativePath: f.relativePath.replace(/\//g, '\\') })))).toEqual(ref);
+    const ref = serializeRawOrder(baseFiles);
+    expect(ref.entryOut).toEqual([
+      'packages/api/src/api/alpha.py',
+      'packages/api/src/api/zeta.py',
+    ]);
+    const rev = serializeRawOrder([...baseFiles].reverse());
+    expect(rev.entryOut).toEqual(ref.entryOut);
+    expect(rev.sortedAll).toEqual(ref.sortedAll);
+
+    const win = serializeRawOrder(
+      baseFiles.map(f => ({ ...f, relativePath: f.relativePath.replace(/\//g, '\\') }))
+    );
+    expect(win.sortedAll).toEqual(ref.sortedAll);
+  });
+
+  it('scales cleanly across 300 monorepo Python roots via top-segment indexing', () => {
+    const count = 300;
+    const files: ValidatedFile[] = [];
+    for (let i = 0; i < count; i++) {
+      files.push(
+        makePyFile(`packages/pkg_${i}/src/pkg${i}/models.py`, `class M${i}:\n    pass\n`),
+        makePyFile(`packages/pkg_${i}/src/pkg${i}/app.py`, `from pkg${i}.models import M${i}\n`)
+      );
+    }
+    const t0 = Date.now();
+    const graph = buildLocalDependencyGraph(files);
+    const elapsedMs = Date.now() - t0;
+
+    expect(Array.from(graph.imports.get('packages/pkg_0/src/pkg0/app.py')!)).toEqual([
+      'packages/pkg_0/src/pkg0/models.py',
+    ]);
+    expect(Array.from(graph.imports.get(`packages/pkg_${count - 1}/src/pkg${count - 1}/app.py`)!)).toEqual([
+      `packages/pkg_${count - 1}/src/pkg${count - 1}/models.py`,
+    ]);
+    expect(elapsedMs).toBeLessThan(10000);
   });
 });
