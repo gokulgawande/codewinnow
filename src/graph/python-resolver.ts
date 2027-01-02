@@ -51,14 +51,14 @@ export function stripPythonCommentsAndStrings(source: string): string {
   function consumePlainString(quoteChar: string, isTriple: boolean): void {
     i += isTriple ? 3 : 1;
     while (i < len) {
-      if (!isTriple && source[i] === '\n') {
+      if (!isTriple && (source[i] === '\n' || source[i] === '\r')) {
         return;
       }
       if (source[i] === '\\') {
         if (source[i + 1] === '\r' && source[i + 2] === '\n') {
           out.push('\n');
           i += 3;
-        } else if (source[i + 1] === '\n') {
+        } else if (source[i + 1] === '\n' || source[i + 1] === '\r') {
           out.push('\n');
           i += 2;
         } else if (i + 1 < len) {
@@ -73,8 +73,12 @@ export function stripPythonCommentsAndStrings(source: string): string {
           i += 3;
           return;
         }
-        if (source[i] === '\n') {
+        if (source[i] === '\n' || source[i] === '\r') {
           out.push('\n');
+          if (source[i] === '\r' && source[i + 1] === '\n') {
+            i += 2;
+            continue;
+          }
         }
         i++;
       } else {
@@ -98,10 +102,10 @@ export function stripPythonCommentsAndStrings(source: string): string {
     let inFormatSpec = false;
 
     while (i < len && braceDepth > 0) {
-      if (source[i] === '\n') {
+      if (source[i] === '\n' || source[i] === '\r') {
         onNewline?.(i, out.length);
         out.push('\n');
-        i++;
+        i += source[i] === '\r' && source[i + 1] === '\n' ? 2 : 1;
         continue;
       }
       if (inFormatSpec) {
@@ -124,7 +128,7 @@ export function stripPythonCommentsAndStrings(source: string): string {
       }
 
       if (source[i] === '#') {
-        while (i < len && source[i] !== '\n') {
+        while (i < len && source[i] !== '\n' && source[i] !== '\r') {
           i++;
         }
         continue;
@@ -188,7 +192,7 @@ export function stripPythonCommentsAndStrings(source: string): string {
 
     i += isTriple ? 3 : 1;
     while (i < len) {
-      if (!isTriple && source[i] === '\n') {
+      if (!isTriple && (source[i] === '\n' || source[i] === '\r')) {
         return false;
       }
       if (source[i] === '\\') {
@@ -196,7 +200,7 @@ export function stripPythonCommentsAndStrings(source: string): string {
           out.push('\n');
           i += 3;
           continue;
-        } else if (source[i + 1] === '\n') {
+        } else if (source[i + 1] === '\n' || source[i + 1] === '\r') {
           out.push('\n');
           i += 2;
           continue;
@@ -244,8 +248,12 @@ export function stripPythonCommentsAndStrings(source: string): string {
         continue;
       }
 
-      if (source[i] === '\n') {
+      if (source[i] === '\n' || source[i] === '\r') {
         out.push('\n');
+        if (source[i] === '\r' && source[i + 1] === '\n') {
+          i += 2;
+          continue;
+        }
       }
       i++;
     }
@@ -262,7 +270,7 @@ export function stripPythonCommentsAndStrings(source: string): string {
 
     // Comment until end of line
     if (ch === '#') {
-      while (i < len && source[i] !== '\n') {
+      while (i < len && source[i] !== '\n' && source[i] !== '\r') {
         i++;
       }
       continue;
@@ -295,12 +303,16 @@ export function stripPythonCommentsAndStrings(source: string): string {
  * and `__future__` imports are ignored.
  */
 export function parsePythonImports(source: string): PythonImportRef[] {
-  const stripped = stripPythonCommentsAndStrings(source).replace(/\\\r?\n/g, ' ');
+  const stripped = stripPythonCommentsAndStrings(source)
+    .replace(/\\\r?\n/g, ' ')
+    .replace(/\\\r/g, ' ');
 
-  // Group into logical lines, joining lines while inside parentheses (...)
+  // Group into logical lines, joining lines while inside (), [], or {}
   const logicalLines: string[] = [];
   let current = '';
   let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
 
   for (let i = 0; i < stripped.length; i++) {
     const ch = stripped[i];
@@ -310,16 +322,36 @@ export function parsePythonImports(source: string): PythonImportRef[] {
     } else if (ch === ')') {
       parenDepth = Math.max(0, parenDepth - 1);
       current += ' ';
+    } else if (ch === '[') {
+      bracketDepth++;
+      current += ch;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      current += ch;
+    } else if (ch === '{') {
+      braceDepth++;
+      current += ch;
+    } else if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+      current += ch;
     } else if (ch === '\r') {
-      continue;
-    } else if (ch === '\n') {
-      if (parenDepth > 0) {
+      if (stripped[i + 1] === '\n') {
+        continue;
+      }
+      if (parenDepth > 0 || bracketDepth > 0 || braceDepth > 0) {
         current += ' ';
       } else {
         logicalLines.push(current);
         current = '';
       }
-    } else if (ch === ';' && parenDepth === 0) {
+    } else if (ch === '\n') {
+      if (parenDepth > 0 || bracketDepth > 0 || braceDepth > 0) {
+        current += ' ';
+      } else {
+        logicalLines.push(current);
+        current = '';
+      }
+    } else if (ch === ';' && parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
       logicalLines.push(current);
       current = '';
     } else {
@@ -393,13 +425,15 @@ export function parsePythonImports(source: string): PythonImportRef[] {
 function resolveModuleInBase(baseDir: string, dottedModule: string, fileSet: Set<string>): string | null {
   const relPath = dottedModule.split('.').join('/');
   const prefix = baseDir && baseDir !== '.' ? `${baseDir}/` : '';
-  const pyFile = `${prefix}${relPath}.py`;
-  if (fileSet.has(pyFile)) {
-    return pyFile;
-  }
+  // CPython import precedence: a package directory (`pkg/__init__.py`) takes precedence
+  // over a sibling module file (`pkg.py`).
   const pkgInit = `${prefix}${relPath}/__init__.py`;
   if (fileSet.has(pkgInit)) {
     return pkgInit;
+  }
+  const pyFile = `${prefix}${relPath}.py`;
+  if (fileSet.has(pyFile)) {
+    return pyFile;
   }
   return null;
 }
@@ -489,6 +523,73 @@ function resolvePythonImport(
   return Array.from(resolved).sort();
 }
 
+const PYTHON_DESCRIPTOR_FILES = new Set(['pyproject.toml', 'setup.py', 'setup.cfg']);
+
+function isInsideTestTree(dirPath: string): boolean {
+  if (!dirPath) return false;
+  return /(?:^|\/)(?:tests?|__tests__)(?:\/|$)/i.test(dirPath);
+}
+
+function compareCodeUnits(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+/**
+ * Deterministically discovers candidate Python import roots from file paths:
+ * - Always includes repo root (`''`).
+ * - Includes top-level `src` and nested `<prefix>/src` directories containing `.py` files.
+ * - Includes directories holding `pyproject.toml`, `setup.py`, or `setup.cfg` when no
+ *   nested `<dir>/src` root exists for that package.
+ * - Skips nested roots located inside test directories (`tests/`, `test/`, `__tests__/`).
+ */
+export function discoverPythonRoots(fileSet: Set<string>): string[] {
+  const roots = new Set<string>(['']);
+  const srcRoots = new Set<string>();
+  const descriptorDirs = new Set<string>();
+
+  for (const rawPath of fileSet) {
+    const normalized = rawPath.replace(/\\/g, '/');
+    const lower = normalized.toLowerCase();
+    const base = path.posix.basename(lower);
+
+    if (PYTHON_DESCRIPTOR_FILES.has(base)) {
+      const dir = path.posix.dirname(normalized);
+      const cleanDir = dir === '.' ? '' : dir;
+      if (cleanDir && !isInsideTestTree(cleanDir)) {
+        descriptorDirs.add(cleanDir);
+      }
+      continue;
+    }
+
+    if (lower.endsWith('.py')) {
+      const parts = normalized.split('/');
+      // Inspect directory segments only (exclude filename)
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (parts[i] === 'src') {
+          const prefix = parts.slice(0, i).join('/');
+          if (!isInsideTestTree(prefix)) {
+            srcRoots.add(parts.slice(0, i + 1).join('/'));
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  for (const sr of srcRoots) {
+    roots.add(sr);
+  }
+  for (const descDir of descriptorDirs) {
+    if (!srcRoots.has(`${descDir}/src`)) {
+      roots.add(descDir);
+    }
+  }
+
+  return Array.from(roots).sort(compareCodeUnits);
+}
+
 /**
  * Populates local static Python import edges into the provided dependency graph.
  */
@@ -498,8 +599,7 @@ export function resolvePythonGraphEdges(
   fileSet: Set<string>,
   graph: LocalDependencyGraph
 ): void {
-  const hasSrcPython = [...fileSet].some(p => p.startsWith('src/') && p.endsWith('.py'));
-  const pythonRoots = hasSrcPython ? ['', 'src'] : [''];
+  const pythonRoots = discoverPythonRoots(fileSet);
 
   for (const file of files) {
     const normFrom = file.relativePath.replace(/\\/g, '/');
