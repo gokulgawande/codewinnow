@@ -1105,32 +1105,79 @@ describe('Task-Aware Selector Unit Tests', () => {
         },
       ];
 
+      // Option B fallback: when rank #1 exceeds maxOutputTokens and 0 files fit,
+      // skip past the oversized leading item instead of returning an empty packet.
       const tight = selectTaskFiles(files, 'fix reconcileLedgerAlpha reconcile ledger', {
         maxOutputTokens: 90,
         explain: true,
       });
-      expect(tight.selectedFiles).toHaveLength(0);
-      expect(tight.metadata.tokenBudget?.budgetSatisfied).toBe(false);
+      expect(tight.selectedFiles.map(f => f.relativePath)).toEqual(['src/beta_ledger_helper.ts']);
+      expect(tight.metadata.tokenBudget?.budgetSatisfied).toBe(true);
       expect(tight.metadata.prefixHaltedAt).toBe('src/alpha_reconciler.ts');
-      expect(tight.metadata.omittedCount).toBe(2);
-
-      const betaOmission = tight.metadata.omissions!.find(o => o.path === 'src/beta_ledger_helper.ts');
-      expect(betaOmission).toBeDefined();
-      expect(betaOmission!.stage).toBe('packing');
-      expect(betaOmission!.omissionReason).toBe('blocked-by-monotonic-prefix');
-      expect(betaOmission!.blockedByPath).toBe('src/alpha_reconciler.ts');
-      expect(betaOmission!.fitted).toBe(true);
+      expect(tight.metadata.omittedCount).toBe(1);
+      expect(tight.metadata.omissions![0].omissionReason).toBe('exceeded-remaining-budget');
       expect(tight.explanationText).toContain('Prefix Halted At  : src/alpha_reconciler.ts');
       expect(tight.explanationText).toContain('Omitted Candidates Summary:');
+
+      // When >=1 item fits, strict prefix-monotonicity still halts and tags smaller
+      // lower-ranked items as blocked-by-monotonic-prefix.
+      const threeFiles: ValidatedFile[] = [
+        {
+          relativePath: 'src/a_tiny_first.ts',
+          content: 'export function reconcileLedgerAlpha() { return "reconcileLedgerAlpha reconcile ledger"; }\n',
+          bytes: 90,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/b_large_second.ts',
+          content: 'export function reconcileLedgerBeta() {\n' + '  // reconcile ledger alpha beta detail\n'.repeat(18) + '  return "reconcileLedgerAlpha";\n}\n',
+          bytes: 720,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/c_small_third.ts',
+          content: 'export function reconcileLedgerGamma() { return "reconcile ledger"; }\n',
+          bytes: 72,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/z_unrelated_1.ts',
+          content: 'export const u1 = 1;\n',
+          bytes: 21,
+          redacted: false,
+        },
+        {
+          relativePath: 'src/z_unrelated_2.ts',
+          content: 'export const u2 = 2;\n',
+          bytes: 21,
+          redacted: false,
+        },
+      ];
+      const halted = selectTaskFiles(threeFiles, 'fix reconcileLedgerAlpha reconcile ledger', {
+        maxOutputTokens: 160,
+      });
+      expect(halted.selectedFiles.map(f => f.relativePath)).toEqual(['src/a_tiny_first.ts']);
+      expect(halted.metadata.prefixHaltedAt).toBe('src/b_large_second.ts');
+      const gammaOmission = halted.metadata.omissions!.find(o => o.path === 'src/c_small_third.ts');
+      expect(gammaOmission?.omissionReason).toBe('blocked-by-monotonic-prefix');
+      expect(gammaOmission?.blockedByPath).toBe('src/b_large_second.ts');
+      expect(gammaOmission?.fitted).toBe(true);
+
+      // API-only 'best-fit' skips the oversized middle file and admits c_small_third.ts
+      const bestFit = selectTaskFiles(threeFiles, 'fix reconcileLedgerAlpha reconcile ledger', {
+        maxOutputTokens: 160,
+        packingStrategy: 'best-fit',
+      });
+      expect(bestFit.metadata.prefixHaltedAt).toBeNull();
+      expect(bestFit.selectedFiles.map(f => f.relativePath).sort()).toEqual([
+        'src/a_tiny_first.ts',
+        'src/c_small_third.ts',
+      ]);
 
       const generous = selectTaskFiles(files, 'fix reconcileLedgerAlpha reconcile ledger', {
         maxOutputTokens: 400,
       });
-      const tightPaths = new Set(tight.selectedFiles.map(f => f.relativePath));
       const generousPaths = new Set(generous.selectedFiles.map(f => f.relativePath));
-      for (const p of tightPaths) {
-        expect(generousPaths.has(p)).toBe(true);
-      }
       expect(generousPaths.has('src/alpha_reconciler.ts')).toBe(true);
     });
 

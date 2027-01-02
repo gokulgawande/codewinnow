@@ -83,10 +83,16 @@ export function comparePaths(a: string, b: string): number {
   return 0;
 }
 
+export type PackingStrategy = 'monotonic-prefix-fallback' | 'best-fit';
+
 export interface SelectorOptions {
   maxOutputTokens?: number;
   format?: OutputFormat;
   explain?: boolean;
+  /** API-only ablation hook: skips dependency graph expansion and direct-test graph coupling. */
+  disableGraphExpansion?: boolean;
+  /** Packing policy: Option B default ('monotonic-prefix-fallback') or API-only dev candidate ('best-fit'). */
+  packingStrategy?: PackingStrategy;
 }
 
 export interface SelectionResult {
@@ -99,7 +105,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.3.1';
+export const ALGORITHM_VERSION = '1.4.0';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -170,6 +176,11 @@ export const DECAY_TEST_IMPORTER_WITH_INTENT = 0.65;
 /** Recognized source/config code extensions eligible for graph admission and code-level scoring */
 export const CODE_EXTENSIONS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py', '.java',
+]);
+
+/** Recognized documentation extensions discounted during scoring and excluded from primary code seeds */
+export const DOC_EXTENSIONS = new Set([
+  '.md', '.txt', '.rst', '.adoc', '.asciidoc',
 ]);
 
 /** Meta-terms describing test intent that should not inflate unrelated test files on their own */
@@ -545,7 +556,7 @@ function scoreLexicalFile(
   const reasons = new Set<SelectionReasonCode>();
   const matchedTerms = new Set<string>();
 
-  const isDoc = file.relativePath.endsWith('.md') || file.relativePath.endsWith('.txt');
+  const isDoc = DOC_EXTENSIONS.has(path.extname(file.relativePath).toLowerCase());
   const isTest = isTestFile(file.relativePath);
   const isRootConfig = file.relativePath.startsWith('vitest.') || file.relativePath.startsWith('jest.');
 
@@ -666,9 +677,17 @@ function expandGraph(
       return comparePaths(a.file.relativePath, b.file.relativePath);
     });
 
-  // Prefer production files as graph seeds so test files cannot displace core
-  // production modules from MAX_SEEDS and pull in broad test-only imports.
-  const prodSeeds = sortedLexical.filter(c => !isTestFile(c.file.relativePath));
+  // Prefer production code files as graph seeds so tests, docs (e.g. .md/.rst),
+  // and root tooling configs cannot displace core implementation modules from MAX_SEEDS.
+  const codeProdSeeds = sortedLexical.filter(c => {
+    if (c.isTest || c.isDoc || c.isRootConfig) return false;
+    const ext = path.extname(c.file.relativePath).toLowerCase();
+    return CODE_EXTENSIONS.has(ext);
+  });
+  const prodSeeds =
+    codeProdSeeds.length > 0
+      ? codeProdSeeds
+      : sortedLexical.filter(c => !isTestFile(c.file.relativePath));
   const seedPool = prodSeeds.length > 0 ? prodSeeds : sortedLexical;
 
   const maxLexicalScore = seedPool.length > 0 ? seedPool[0].lexicalScore : 0;
@@ -850,8 +869,12 @@ export function selectTaskFiles(
     : query.rawTerms;
   const scoringTerms = filteredTerms.length > 0 ? filteredTerms : query.rawTerms;
 
-  // 1. Build local dependency graph across all validated candidates
-  const graph = buildLocalDependencyGraph(files);
+  const graphEnabled = !options.disableGraphExpansion;
+
+  // 1. Build local dependency graph across all validated candidates (skipped when graph ablation disables it)
+  const graph: LocalDependencyGraph = graphEnabled
+    ? buildLocalDependencyGraph(files)
+    : { imports: new Map(), importedBy: new Map(), edgeKinds: new Map() };
 
   // 2. Precompute file tokens and document frequency (DF) across repository candidates
   const fileTokenMaps = new Map<string, Map<string, number>>();
@@ -899,29 +922,33 @@ export function selectTaskFiles(
   }
 
   // 4. Expand graph from lexical seeds
-  const topSeeds = expandGraph(candidateMap, graph, MAX_GRAPH_HOPS, testIntent);
+  const topSeeds = graphEnabled
+    ? expandGraph(candidateMap, graph, MAX_GRAPH_HOPS, testIntent)
+    : new Set<string>();
 
   // 4.5 Bounded direct implementation-to-test affinity (Decision 2)
-  for (const candidate of candidateMap.values()) {
-    if (!candidate.isTest || candidate.isRootConfig) continue;
-    const outgoing = graph.imports.get(candidate.file.relativePath);
-    if (!outgoing) continue;
-    const linkedSeeds = [...outgoing].filter(target => topSeeds.has(target));
-    if (linkedSeeds.length === 0) continue;
+  if (graphEnabled) {
+    for (const candidate of candidateMap.values()) {
+      if (!candidate.isTest || candidate.isRootConfig) continue;
+      const outgoing = graph.imports.get(candidate.file.relativePath);
+      if (!outgoing) continue;
+      const linkedSeeds = [...outgoing].filter(target => topSeeds.has(target));
+      if (linkedSeeds.length === 0) continue;
 
-    const stemLinked = candidate.matchedTerms.size >= 1
-      && linkedSeeds.some(seedPath => sharesModuleStem(candidate.file.relativePath, seedPath));
+      const stemLinked = candidate.matchedTerms.size >= 1
+        && linkedSeeds.some(seedPath => sharesModuleStem(candidate.file.relativePath, seedPath));
 
-    if (candidate.hasSubstantiveTestMatch || stemLinked) {
-      candidate.isDirectRegressionTest = true;
-      if (testIntent) {
-        if (candidate.hasSubstantiveTestMatch) {
-          candidate.lexicalScore *= WEIGHT_DIRECT_TEST_SEED_COUPLED / WEIGHT_TEST_DISCOUNT_WITH_INTENT;
-        } else {
-          candidate.lexicalScore *= WEIGHT_TEST_DISCOUNT_WITH_INTENT / WEIGHT_TEST_DISCOUNT;
-          candidate.reasons.add('test-intent-match');
+      if (candidate.hasSubstantiveTestMatch || stemLinked) {
+        candidate.isDirectRegressionTest = true;
+        if (testIntent) {
+          if (candidate.hasSubstantiveTestMatch) {
+            candidate.lexicalScore *= WEIGHT_DIRECT_TEST_SEED_COUPLED / WEIGHT_TEST_DISCOUNT_WITH_INTENT;
+          } else {
+            candidate.lexicalScore *= WEIGHT_TEST_DISCOUNT_WITH_INTENT / WEIGHT_TEST_DISCOUNT;
+            candidate.reasons.add('test-intent-match');
+          }
+          candidate.totalScore = candidate.lexicalScore + candidate.graphBoost;
         }
-        candidate.totalScore = candidate.lexicalScore + candidate.graphBoost;
       }
     }
   }
@@ -1022,7 +1049,7 @@ export function selectTaskFiles(
     const framedTokens = (typeof rawFramed === 'number' && Number.isFinite(rawFramed) && rawFramed > 0)
       ? rawFramed
       : 1;
-    const density = c.totalScore / Math.sqrt(framedTokens);
+    const density = c.totalScore / Math.pow(framedTokens, 0.25);
     return {
       candidate: c,
       rank: 0,
@@ -1033,7 +1060,7 @@ export function selectTaskFiles(
   });
 
   // Sort eligible candidates into budget-independent total order π:
-  // 1. Utility density (score / sqrt(framedTokens)) descending
+  // 1. Utility density (score / framedTokens^0.25) descending
   // 2. Total score descending
   // 3. Framed tokens ascending
   // 4. Relative path ascending (locale-independent code-unit order)
@@ -1084,14 +1111,71 @@ export function selectTaskFiles(
 
   if (options.maxOutputTokens !== undefined) {
     const maxBudget = options.maxOutputTokens;
+    const packingStrategy: PackingStrategy = options.packingStrategy ?? 'monotonic-prefix-fallback';
     const admittedItems: RankedCandidate[] = [];
     let currentTokens = 0;
+    let emptyPrefixFallbackActive = false;
+
+    const pushPackingOmission = (
+      item: RankedCandidate,
+      availableBudget: number,
+      marginalTokens: number,
+      fitted: boolean,
+      omissionReason: OmissionReasonCode,
+      blockedByPath?: string
+    ): void => {
+      const edges = sortDependencyEdges(item.candidate);
+      const omission: OmittedFileDecision = {
+        path: item.candidate.file.relativePath,
+        stage: 'packing',
+        rank: item.rank,
+        score: roundScore(item.candidate.totalScore),
+        lexicalScore: roundScore(item.candidate.lexicalScore),
+        graphBoost: roundScore(item.candidate.graphBoost),
+        relationshipKind: item.candidate.relationshipKind,
+        reasons: Array.from(item.candidate.reasons).sort() as SelectionReasonCode[],
+        estimatedFileTokens: item.estFileTokens,
+        utilityDensity: roundDensity(item.density),
+        availableBudgetAtEvaluation: availableBudget,
+        marginalPacketTokens: marginalTokens,
+        fitted,
+        omissionReason,
+      };
+      if (blockedByPath) omission.blockedByPath = blockedByPath;
+      if (edges.length > 0) omission.dependencyEdges = edges;
+      if (item.candidate.matchedTerms.size > 0) {
+        omission.matchedTerms = Array.from(item.candidate.matchedTerms).sort(comparePaths);
+      }
+      if (item.candidate.supportingPaths.size > 0) {
+        omission.supportingPaths = Array.from(item.candidate.supportingPaths).sort(comparePaths);
+      }
+      packingOmissions.push(omission);
+    };
 
     for (const item of rankedEligible) {
       const availableBudget = Math.max(0, maxBudget - currentTokens);
       const trialTokens = computePacketTokens([...admittedItems, item]);
       const marginalTokens = trialTokens - currentTokens;
 
+      if (packingStrategy === 'best-fit') {
+        if (trialTokens <= maxBudget) {
+          admittedItems.push(item);
+          admittedTelemetry.push({
+            item,
+            availableBudgetAtEvaluation: availableBudget,
+            marginalPacketTokens: marginalTokens,
+            fitted: true,
+          });
+          currentTokens = trialTokens;
+        } else {
+          pushPackingOmission(item, availableBudget, marginalTokens, false, 'exceeded-remaining-budget');
+        }
+        continue;
+      }
+
+      // Option B default ('monotonic-prefix-fallback'):
+      // Keep strict prefix-monotonicity whenever >=1 item fits; only skip past an
+      // oversized leading prefix when strict packing would return 0 files.
       if (prefixHaltedAt === null) {
         if (trialTokens <= maxBudget) {
           admittedItems.push(item);
@@ -1104,61 +1188,35 @@ export function selectTaskFiles(
           currentTokens = trialTokens;
         } else {
           prefixHaltedAt = item.candidate.file.relativePath;
-          const edges = sortDependencyEdges(item.candidate);
-          const omission: OmittedFileDecision = {
-            path: item.candidate.file.relativePath,
-            stage: 'packing',
-            rank: item.rank,
-            score: roundScore(item.candidate.totalScore),
-            lexicalScore: roundScore(item.candidate.lexicalScore),
-            graphBoost: roundScore(item.candidate.graphBoost),
-            relationshipKind: item.candidate.relationshipKind,
-            reasons: Array.from(item.candidate.reasons).sort() as SelectionReasonCode[],
-            estimatedFileTokens: item.estFileTokens,
-            utilityDensity: roundDensity(item.density),
+          if (admittedItems.length === 0) {
+            emptyPrefixFallbackActive = true;
+          }
+          pushPackingOmission(item, availableBudget, marginalTokens, false, 'exceeded-remaining-budget');
+        }
+      } else if (emptyPrefixFallbackActive) {
+        if (trialTokens <= maxBudget) {
+          admittedItems.push(item);
+          admittedTelemetry.push({
+            item,
             availableBudgetAtEvaluation: availableBudget,
             marginalPacketTokens: marginalTokens,
-            fitted: false,
-            omissionReason: 'exceeded-remaining-budget',
-          };
-          if (edges.length > 0) omission.dependencyEdges = edges;
-          if (item.candidate.matchedTerms.size > 0) {
-            omission.matchedTerms = Array.from(item.candidate.matchedTerms).sort(comparePaths);
-          }
-          if (item.candidate.supportingPaths.size > 0) {
-            omission.supportingPaths = Array.from(item.candidate.supportingPaths).sort(comparePaths);
-          }
-          packingOmissions.push(omission);
+            fitted: true,
+          });
+          currentTokens = trialTokens;
+        } else {
+          pushPackingOmission(item, availableBudget, marginalTokens, false, 'exceeded-remaining-budget');
         }
       } else {
         // Strict prefix-monotonicity: do not admit past the halted item; evaluate hypothetical fit for observability
         const wouldFit = trialTokens <= maxBudget;
-        const edges = sortDependencyEdges(item.candidate);
-        const omission: OmittedFileDecision = {
-          path: item.candidate.file.relativePath,
-          stage: 'packing',
-          rank: item.rank,
-          score: roundScore(item.candidate.totalScore),
-          lexicalScore: roundScore(item.candidate.lexicalScore),
-          graphBoost: roundScore(item.candidate.graphBoost),
-          relationshipKind: item.candidate.relationshipKind,
-          reasons: Array.from(item.candidate.reasons).sort() as SelectionReasonCode[],
-          estimatedFileTokens: item.estFileTokens,
-          utilityDensity: roundDensity(item.density),
-          availableBudgetAtEvaluation: availableBudget,
-          marginalPacketTokens: marginalTokens,
-          fitted: wouldFit,
-          omissionReason: wouldFit ? 'blocked-by-monotonic-prefix' : 'exceeded-remaining-budget',
-        };
-        if (wouldFit) omission.blockedByPath = prefixHaltedAt;
-        if (edges.length > 0) omission.dependencyEdges = edges;
-        if (item.candidate.matchedTerms.size > 0) {
-          omission.matchedTerms = Array.from(item.candidate.matchedTerms).sort(comparePaths);
-        }
-        if (item.candidate.supportingPaths.size > 0) {
-          omission.supportingPaths = Array.from(item.candidate.supportingPaths).sort(comparePaths);
-        }
-        packingOmissions.push(omission);
+        pushPackingOmission(
+          item,
+          availableBudget,
+          marginalTokens,
+          wouldFit,
+          wouldFit ? 'blocked-by-monotonic-prefix' : 'exceeded-remaining-budget',
+          wouldFit ? prefixHaltedAt : undefined
+        );
       }
     }
 
