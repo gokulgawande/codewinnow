@@ -18,9 +18,25 @@ import { formatSingleFile, generateOutput } from './processor.js';
 import {
   LocalDependencyGraph,
   PythonImportRef,
+  JavaSourceSpan,
+  JavaPackageDecl,
+  JavaImportRef,
+  JavaTypeKind,
+  JavaTypeDecl,
+  JavaScanResult,
+  JavaCompilationUnit,
+  JavaSourceRootKind,
+  JavaSourceRoot,
+  JavaResolutionDiagnostic,
+  JavaGraphResolutionResult,
   buildLocalDependencyGraph,
+  discoverJavaSourceRoots,
+  isJavaTestFile,
   makeEdgeKey,
+  parseJavaCompilationUnit,
   parsePythonImports,
+  resolveJavaGraphWithDiagnostics,
+  stripJavaCommentsAndLiterals,
   stripPythonCommentsAndStrings,
 } from './graph/index.js';
 
@@ -35,8 +51,28 @@ export type {
   RelationshipKind,
   LocalDependencyGraph,
   PythonImportRef,
+  JavaSourceSpan,
+  JavaPackageDecl,
+  JavaImportRef,
+  JavaTypeKind,
+  JavaTypeDecl,
+  JavaScanResult,
+  JavaCompilationUnit,
+  JavaSourceRootKind,
+  JavaSourceRoot,
+  JavaResolutionDiagnostic,
+  JavaGraphResolutionResult,
 };
-export { buildLocalDependencyGraph, parsePythonImports, stripPythonCommentsAndStrings };
+export {
+  buildLocalDependencyGraph,
+  discoverJavaSourceRoots,
+  isJavaTestFile,
+  parseJavaCompilationUnit,
+  parsePythonImports,
+  resolveJavaGraphWithDiagnostics,
+  stripJavaCommentsAndLiterals,
+  stripPythonCommentsAndStrings,
+};
 
 /**
  * Locale-independent code-unit path comparator for reproducible cross-platform ordering.
@@ -63,7 +99,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.2.0';
+export const ALGORITHM_VERSION = '1.3.0';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -133,7 +169,7 @@ export const DECAY_TEST_IMPORTER_WITH_INTENT = 0.65;
 
 /** Recognized source/config code extensions eligible for graph admission and code-level scoring */
 export const CODE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py',
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py', '.java',
 ]);
 
 /** Meta-terms describing test intent that should not inflate unrelated test files on their own */
@@ -394,10 +430,15 @@ function sharesModuleStem(testPath: string, prodPath: string): boolean {
   const cleanStem = (filePath: string): string[] => {
     const base = path.posix.basename(filePath.replace(/\\/g, '/'));
     const noExt = base.replace(/\.(?:[a-z0-9]+)$/i, '');
-    const stripped = noExt
+    let stripped = noExt
       .replace(/\.(?:test|spec)$/i, '')
       .replace(/^test_/i, '')
       .replace(/_test$/i, '');
+    if (base.toLowerCase().endsWith('.java') && isJavaTestFile(filePath)) {
+      stripped = stripped
+        .replace(/(?:IntegrationTests?|Tests?|TestCase|ITCase|IT)$/, '')
+        .replace(/^Test(?=[A-Z])/, '');
+    }
     return splitIdentifier(stripped).filter(
       tok => tok.length >= 3 && !TEST_INTENT_META_TERMS.has(tok) && !STOP_WORDS.has(tok)
     );
@@ -413,7 +454,9 @@ function getEdgeKind(graph: LocalDependencyGraph, fromPath: string, toPath: stri
   const recorded = graph.edgeKinds?.get(makeEdgeKey(fromPath, toPath));
   if (recorded) return recorded;
   const ext = path.posix.extname(fromPath.replace(/\\/g, '/')).toLowerCase();
-  return ext === '.py' ? 'py-import' : 'ts-relative';
+  if (ext === '.py') return 'py-import';
+  if (ext === '.java') return 'java-import';
+  return 'ts-relative';
 }
 
 function recordDependencyEdge(
@@ -435,11 +478,29 @@ function recordDependencyEdge(
  */
 export function isTestFile(relativePath: string): boolean {
   const normalized = relativePath.replace(/\\/g, '/').toLowerCase();
-  return (
+  const matchesGenericTestConvention =
     normalized.includes('.test.') ||
     normalized.includes('.spec.') ||
     /(?:^|\/)tests?\//.test(normalized) ||
-    /(?:^|\/)__tests__\//.test(normalized) ||
+    /(?:^|\/)__tests__\//.test(normalized);
+  if (normalized.endsWith('.java')) {
+    if (isJavaTestFile(relativePath)) {
+      return true;
+    }
+    // Inside conventional src/<sourceSet>/java/ roots, trust isJavaTestFile for directory
+    // classification so production packages/modules named `test` or `tests` under
+    // src/main/java/ are not misclassified as tests.
+    if (/(?:^|\/)src\/[^/]+\/java\//.test(normalized)) {
+      return (
+        normalized.includes('.test.') ||
+        normalized.includes('.spec.') ||
+        /(?:^|\/)__tests__\//.test(normalized)
+      );
+    }
+    return matchesGenericTestConvention;
+  }
+  return (
+    matchesGenericTestConvention ||
     /(?:^|\/)(?:test_[^/]+\.py|[^/]+_test\.py)$/.test(normalized)
   );
 }
@@ -523,8 +584,12 @@ function scoreLexicalFile(
       reasons.add('content-term-match');
       matchedTerms.add(term);
 
-      // Declaration statement match bonus
-      const declRegex = new RegExp(`(?:class|interface|type|function|def|const|let|var|export)\\s+[\\w]*${term}[\\w]*`, 'i');
+      // Declaration statement match bonus (scope Java-only enum|record keywords to .java files)
+      const isJavaFile = file.relativePath.toLowerCase().endsWith('.java');
+      const declKeywords = isJavaFile
+        ? 'class|interface|enum|record|type|function|def|const|let|var|export'
+        : 'class|interface|type|function|def|const|let|var|export';
+      const declRegex = new RegExp(`(?:${declKeywords})\\s+[\\w]*${term}[\\w]*`, 'i');
       if (declRegex.test(file.content)) {
         baseNonBodyScore += WEIGHT_DECLARATION * idf;
         matchedDeclaration = true;

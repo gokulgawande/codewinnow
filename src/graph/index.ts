@@ -2,9 +2,29 @@ import { GraphEdgeKind, ValidatedFile } from '../types.js';
 import { LocalDependencyGraph } from './types.js';
 import { resolveTsJsGraphEdges } from './ts-js-resolver.js';
 import { resolvePythonGraphEdges } from './python-resolver.js';
+import { resolveJavaGraphEdges } from './java-resolver.js';
 
 export { type LocalDependencyGraph, makeEdgeKey, addGraphEdge } from './types.js';
 export { type PythonImportRef, stripPythonCommentsAndStrings, parsePythonImports } from './python-resolver.js';
+export {
+  type JavaSourceSpan,
+  type JavaPackageDecl,
+  type JavaImportRef,
+  type JavaTypeKind,
+  type JavaTypeDecl,
+  type JavaScanResult,
+  type JavaCompilationUnit,
+  type JavaSourceRootKind,
+  type JavaSourceRoot,
+  type JavaResolutionDiagnostic,
+  type JavaGraphResolutionResult,
+  stripJavaCommentsAndLiterals,
+  parseJavaCompilationUnit,
+  discoverJavaSourceRoots,
+  isJavaTestFile,
+  resolveJavaGraphWithDiagnostics,
+  resolveJavaGraphEdges,
+} from './java-resolver.js';
 
 /**
  * Builds a local import graph for the provided validated files without executing repository code.
@@ -12,7 +32,11 @@ export { type PythonImportRef, stripPythonCommentsAndStrings, parsePythonImports
 export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependencyGraph {
   const normalizedToOriginal = new Map<string, string>();
   for (const f of files) {
-    normalizedToOriginal.set(f.relativePath.replace(/\\/g, '/'), f.relativePath);
+    const normalized = f.relativePath.replace(/\\/g, '/');
+    const existing = normalizedToOriginal.get(normalized);
+    if (existing === undefined || f.relativePath < existing) {
+      normalizedToOriginal.set(normalized, f.relativePath);
+    }
   }
   const fileSet = new Set(normalizedToOriginal.keys());
   const imports = new Map<string, Set<string>>();
@@ -28,6 +52,7 @@ export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependen
 
   resolveTsJsGraphEdges(files, normalizedToOriginal, fileSet, graph);
   resolvePythonGraphEdges(files, normalizedToOriginal, fileSet, graph);
+  resolveJavaGraphEdges(files, normalizedToOriginal, fileSet, graph);
 
   return graph;
 }
