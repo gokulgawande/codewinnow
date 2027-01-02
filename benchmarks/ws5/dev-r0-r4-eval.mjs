@@ -1,25 +1,27 @@
 /**
  * Exact-tokenization WS5 Phase A dev-split evaluation script.
  *
- * Runs all 5 ranking arms (R0-R4) x 2 packing strategies ({monotonic-prefix-fallback, best-fit})
- * x {4000, 8000, unbudgeted} directly through dist/index.mjs with EXACT packet tokenization
- * (zero +25 approximation), plus budgeted and unbudgeted graph-on vs. graph-off ablation.
+ * Runs 162 exact calls directly through dist/index.mjs (zero +25 approximation):
+ *   - 6 unbudgeted baseline calls (1 per task; invariant to packing/ranking)
+ *   - 120 grid calls (2 packing x 5 ranking x 2 budgets [4000, 8000] x 6 tasks)
+ *   - 36 graph-off ablation calls (2 ranking [qroot, log] x 3 tiers [4K, 8K, unb] x 6 tasks)
  *
  * Usage:
  *   pnpm build
  *   NODE_PATH=./node_modules node benchmarks/ws5/dev-r0-r4-eval.mjs \
- *     --metrics /tmp/cw-ws3-validation/repos/metrics \
- *     --resilience4j /tmp/cw-ws3-validation/repos/resilience4j \
- *     --gt <path-to-06-task-ground-truth-frozen.json> \
- *     --out benchmarks/ws5/dev-r0-r4-results.json
+ *     --metrics /path/to/dropwizard-metrics \
+ *     --resilience4j /path/to/resilience4j \
+ *     [--gt benchmarks/ws5/dev-tasks-gt.json] \
+ *     [--out benchmarks/ws5/dev-r0-r4-results.json]
  */
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import { performance } from 'perf_hooks';
 
-function parseArg(flag, fallback) {
+function parseArg(flag, fallback = null) {
   const idx = process.argv.indexOf(flag);
   if (idx !== -1 && idx + 1 < process.argv.length) {
     return process.argv[idx + 1];
@@ -27,14 +29,65 @@ function parseArg(flag, fallback) {
   return fallback;
 }
 
+function getNewestSrcMtime(srcDir) {
+  let newest = 0;
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const full = path.join(srcDir, entry.name);
+    if (entry.isDirectory()) {
+      newest = Math.max(newest, getNewestSrcMtime(full));
+    } else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
+      newest = Math.max(newest, fs.statSync(full).mtimeMs);
+    }
+  }
+  return newest;
+}
+
+function readGitSha(dir) {
+  try {
+    return execSync('git rev-parse HEAD', { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString('utf8')
+      .trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
 const CW_ROOT = process.cwd();
-const METRICS_DIR = parseArg('--metrics', '/tmp/cw-ws3-validation/repos/metrics');
-const R4J_DIR = parseArg('--resilience4j', '/tmp/cw-ws3-validation/repos/resilience4j');
-const GT_PATH = parseArg(
-  '--gt',
-  '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/d2268413-848a-4977-ae6d-156fef90ea1c/ws3_evidence/06-task-ground-truth-frozen.json'
-);
+const METRICS_DIR = parseArg('--metrics');
+const R4J_DIR = parseArg('--resilience4j');
+const GT_PATH = parseArg('--gt', path.join(CW_ROOT, 'benchmarks/ws5/dev-tasks-gt.json'));
 const OUT_PATH = parseArg('--out', path.join(CW_ROOT, 'benchmarks/ws5/dev-r0-r4-results.json'));
+
+if (!METRICS_DIR || !R4J_DIR) {
+  console.error(
+    'Error: --metrics and --resilience4j directory arguments are required.\n' +
+      'Example: NODE_PATH=./node_modules node benchmarks/ws5/dev-r0-r4-eval.mjs ' +
+      '--metrics /tmp/metrics --resilience4j /tmp/resilience4j'
+  );
+  process.exit(1);
+}
+
+// Fail closed if dist/index.mjs is missing or older than any non-test src/*.ts file
+const distPath = path.join(CW_ROOT, 'dist/index.mjs');
+if (!fs.existsSync(distPath)) {
+  console.error('Error: dist/index.mjs not found. Run `pnpm build` first.');
+  process.exit(1);
+}
+const distMtime = fs.statSync(distPath).mtimeMs;
+const newestSrcMtime = getNewestSrcMtime(path.join(CW_ROOT, 'src'));
+if (distMtime < newestSrcMtime) {
+  console.error('Error: dist/index.mjs is older than src/*.ts. Run `pnpm build` first so dist and compiled helpers match.');
+  process.exit(1);
+}
+
+const gtBytes = fs.readFileSync(GT_PATH);
+const gtSha256 = crypto.createHash('sha256').update(gtBytes).digest('hex');
+const gt = JSON.parse(gtBytes.toString('utf8'));
+const codewinnowCommitSha = readGitSha(CW_ROOT);
+const repoCommitShas = {
+  metrics: readGitSha(METRICS_DIR),
+  resilience4j: readGitSha(R4J_DIR),
+};
 
 const tmpCompileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-ws5-exact-'));
 try {
@@ -44,9 +97,8 @@ try {
   );
 
   const { getFiles } = await import(path.join(tmpCompileDir, 'file-utils.js'));
-  const { selectTaskFiles, ALGORITHM_VERSION } = await import(path.join(CW_ROOT, 'dist/index.mjs'));
+  const { selectTaskFiles, ALGORITHM_VERSION } = await import(distPath);
 
-  const gt = JSON.parse(fs.readFileSync(GT_PATH, 'utf8'));
   const repos = {
     metrics: await getFiles(METRICS_DIR),
     resilience4j: await getFiles(R4J_DIR),
@@ -88,11 +140,17 @@ try {
     };
   };
 
+  let callCount = 0;
   const results = {
     generatedAt: new Date().toISOString(),
     nodeVersion: process.version,
+    codewinnowCommitSha,
     algorithmVersion: ALGORITHM_VERSION,
+    gtPath: path.relative(CW_ROOT, GT_PATH),
+    gtSha256,
+    repoCommitShas,
     exactPacketTokenization: true,
+    callCount: 0,
     repoFileCounts: {
       metrics: repos.metrics.length,
       resilience4j: repos.resilience4j.length,
@@ -103,7 +161,7 @@ try {
     graphAblation: {},
   };
 
-  // Unbudgeted run is invariant to packingStrategy and rankingStrategy: run once per task
+  // 1. Unbudgeted baseline: 6 calls (invariant to packingStrategy and rankingStrategy)
   results.unbudgeted = {};
   for (const task of gt.tasks) {
     const t0 = performance.now();
@@ -111,13 +169,15 @@ try {
       packingStrategy: 'monotonic-prefix-fallback',
       rankingStrategy: 'qroot-density',
     });
+    callCount++;
     results.unbudgeted[task.taskId] = {
       ...scoreRun(res, task),
       elapsedMs: +(performance.now() - t0).toFixed(1),
     };
   }
-  console.log('Completed unbudgeted baseline (6 calls).');
+  console.log(`Completed unbudgeted baseline (${callCount} calls so far).`);
 
+  // 2. Main budgeted grid: 2 packing x 5 ranking x 2 budgets x 6 tasks = 120 calls
   for (const packing of packingArms) {
     results.grid[packing] = {};
     results.summaries[packing] = {};
@@ -141,6 +201,7 @@ try {
             rankingStrategy: ranking,
             maxOutputTokens: budget,
           });
+          callCount++;
           const ms = +(performance.now() - t0).toFixed(1);
           maxMs = Math.max(maxMs, ms);
           sumMs += ms;
@@ -162,11 +223,11 @@ try {
           maxMs,
         };
       }
-      console.log(`Completed ${packing} / ${ranking}`);
+      console.log(`Completed ${packing} / ${ranking} (${callCount} calls so far)`);
     }
   }
 
-  // Per-task Win/Tie/Loss vs baseline sqrt-density on coreRecall & relRecall
+  // Per-task Win/Tie/Loss vs baseline sqrt-density on coreHits & relHits
   for (const packing of packingArms) {
     results.wtlVsSqrt[packing] = {};
     for (const ranking of rankingArms) {
@@ -190,7 +251,7 @@ try {
     }
   }
 
-  // Budgeted (4K, 8K) and unbudgeted graph-on vs graph-off ablation (reusing already-computed 'on' runs!)
+  // 3. Graph-off ablation: 2 ranking x 3 tiers x 6 tasks = 36 calls (reusing 'on' runs from grid)
   for (const ranking of ['qroot-density', 'log-density']) {
     results.graphAblation[ranking] = {};
     for (const budget of budgets) {
@@ -212,6 +273,7 @@ try {
         };
         if (budget !== null) optsOff.maxOutputTokens = budget;
         const off = scoreRun(selectTaskFiles(repos[task.repo], task.taskQuery, optsOff), task);
+        callCount++;
         sumDeltaCore += on.coreRecall - off.coreRecall;
         sumDeltaRel += on.relRecall - off.relRecall;
         if (on.coreHits > off.coreHits) coreWTL.win++;
@@ -230,13 +292,14 @@ try {
         relWTL,
       };
     }
-    console.log(`Completed graph ablation / ${ranking}`);
+    console.log(`Completed graph ablation / ${ranking} (${callCount} calls total)`);
   }
 
+  results.callCount = callCount;
   fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
   fs.writeFileSync(OUT_PATH, JSON.stringify(results, null, 2) + '\n');
 
-  console.log(`Wrote exact results to ${OUT_PATH}`);
+  console.log(`Wrote exact results (${callCount} calls) to ${OUT_PATH}`);
   for (const packing of packingArms) {
     console.log(`\n=== EXACT (${packing}) ===`);
     console.log('Ranking        | 4K relR  4K coreR  4K ms | 8K relR  8K coreR  8K ms | dist4/8 | empty4/8');
@@ -246,12 +309,6 @@ try {
       console.log(
         `${ranking.padEnd(14)} | ${s4.meanRelRecall.toFixed(4).padStart(7)}  ${s4.meanCoreRecall.toFixed(4).padStart(8)}  ${String(s4.maxMs).padStart(5)} | ${s8.meanRelRecall.toFixed(4).padStart(7)}  ${s8.meanCoreRecall.toFixed(4).padStart(8)}  ${String(s8.maxMs).padStart(5)} | ${s4.meanDistRate.toFixed(3)}/${s8.meanDistRate.toFixed(3)} | ${s4.emptyCount}/${s8.emptyCount}`
       );
-    }
-  }
-  console.log('\n=== Graph-On vs Graph-Off Summary (monotonic-prefix-fallback) ===');
-  for (const ranking of ['qroot-density', 'log-density']) {
-    for (const bKey of ['4000', '8000', 'unbudgeted']) {
-      console.log(`${ranking} @ ${bKey}:`, JSON.stringify(results.graphAblation[ranking][bKey]._summary));
     }
   }
 } finally {

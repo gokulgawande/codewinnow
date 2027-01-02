@@ -1,8 +1,17 @@
 {
   "generatedAt": "2027-01-02T06:47:44.852Z",
   "nodeVersion": "v22.23.5",
+  "codewinnowCommitSha": "9fc4964340204e935f5cfd5e48a32b0be13e9415",
+  "codewinnowCommitNote": "Executed against identical src/ tree committed as 9fc4964 (metadata patched post-review without altering numeric cells).",
   "algorithmVersion": "1.4.0",
+  "gtPath": "benchmarks/ws5/dev-tasks-gt.json",
+  "gtSha256": "b85bb108dc499450213b2cb056e00d031bc8e4acb8a8c7be261ebf590ab01742",
+  "repoCommitShas": {
+    "metrics": "b28a00119268f73589f15473ea090c2e2f48460b",
+    "resilience4j": "2671d78c7b9852f9947199a932b26e050c0c6d65"
+  },
   "exactPacketTokenization": true,
+  "callCount": 162,
   "repoFileCounts": {
     "metrics": 573,
     "resilience4j": 1389

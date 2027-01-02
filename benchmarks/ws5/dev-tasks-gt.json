@@ -1,0 +1,144 @@
+{
+  "schemaVersion": "1.0",
+  "frozenBeforeCodeWinnowRun": true,
+  "tasks": [
+    {
+      "taskId": "metrics-t1",
+      "repo": "metrics",
+      "category": "flow-understanding",
+      "taskQuery": "Walk me through how a timer records elapsed durations and computes both latency percentile snapshots and throughput moving-average rates under default settings.",
+      "targetComponent": "metrics-core/com.codahale.metrics.Timer",
+      "relevantFiles": [
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/Timer.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/Histogram.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/Meter.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/ExponentiallyDecayingReservoir.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/ExponentialMovingAverages.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/EWMA.java", "importance": "supporting" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/Clock.java", "importance": "supporting" }
+      ],
+      "plausibleUnnecessaryFiles": [
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/UniformReservoir.java" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/SlidingTimeWindowMovingAverages.java" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/Counter.java" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/CachedGauge.java" }
+      ],
+      "suggestedBudgets": [1500, 4000, 8000]
+    },
+    {
+      "taskId": "metrics-t2",
+      "repo": "metrics",
+      "category": "modification-impact",
+      "taskQuery": "We want to change the signature of the periodic report callback in ScheduledReporter to pass a reporting timestamp. Which classes and tests across the repository would be affected?",
+      "targetComponent": "metrics-core/com.codahale.metrics.ScheduledReporter",
+      "relevantFiles": [
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/ScheduledReporter.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/ConsoleReporter.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/CsvReporter.java", "importance": "core" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/Slf4jReporter.java", "importance": "core" },
+        { "path": "metrics-graphite/src/main/java/com/codahale/metrics/graphite/GraphiteReporter.java", "importance": "core" },
+        { "path": "metrics-collectd/src/main/java/com/codahale/metrics/collectd/CollectdReporter.java", "importance": "core" },
+        { "path": "metrics-core/src/test/java/com/codahale/metrics/ScheduledReporterTest.java", "importance": "supporting" }
+      ],
+      "plausibleUnnecessaryFiles": [
+        { "path": "metrics-jmx/src/main/java/com/codahale/metrics/jmx/JmxReporter.java" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/InstrumentedScheduledExecutorService.java" },
+        { "path": "metrics-json/src/main/java/com/codahale/metrics/json/MetricsModule.java" },
+        { "path": "metrics-core/src/main/java/com/codahale/metrics/CsvFileProvider.java" }
+      ],
+      "suggestedBudgets": [1500, 4000, 8000]
+    },
+    {
+      "taskId": "metrics-t3",
+      "repo": "metrics",
+      "category": "cross-module-investigation",
+      "taskQuery": "Our health check HTTP endpoint ignores the custom filter we return from ContextListener.getHealthCheckFilter(), even though unit tests for filtered health checks pass. Where is the filter dropped and how does filtering flow into health check execution and JSON serialization?",
+      "targetComponent": "metrics-servlets/com.codahale.metrics.servlets.HealthCheckServlet",
+      "relevantFiles": [
+        { "path": "metrics-servlets/src/main/java/com/codahale/metrics/servlets/HealthCheckServlet.java", "importance": "core" },
+        { "path": "metrics-jakarta-servlets/src/main/java/io/dropwizard/metrics/servlets/HealthCheckServlet.java", "importance": "supporting" },
+        { "path": "metrics-healthchecks/src/main/java/com/codahale/metrics/health/HealthCheckFilter.java", "importance": "core" },
+        { "path": "metrics-healthchecks/src/main/java/com/codahale/metrics/health/HealthCheckRegistry.java", "importance": "core" },
+        { "path": "metrics-healthchecks/src/main/java/com/codahale/metrics/health/HealthCheck.java", "importance": "supporting" },
+        { "path": "metrics-json/src/main/java/com/codahale/metrics/json/HealthCheckModule.java", "importance": "supporting" },
+        { "path": "metrics-servlets/src/test/java/com/codahale/metrics/servlets/HealthCheckServletTest.java", "importance": "core" }
+      ],
+      "plausibleUnnecessaryFiles": [
+        { "path": "metrics-servlets/src/main/java/com/codahale/metrics/servlets/MetricsServlet.java" },
+        { "path": "metrics-servlets/src/main/java/com/codahale/metrics/servlets/AdminServlet.java" },
+        { "path": "metrics-healthchecks/src/main/java/com/codahale/metrics/health/AsyncHealthCheckDecorator.java" },
+        { "path": "metrics-healthchecks/src/main/java/com/codahale/metrics/health/SharedHealthCheckRegistries.java" }
+      ],
+      "suggestedBudgets": [1500, 4000, 8000]
+    },
+    {
+      "taskId": "r4j-t1",
+      "repo": "resilience4j",
+      "category": "flow-understanding",
+      "taskQuery": "Explain how Resilience4j's retry mechanism decides whether to retry after a failure or undesirable result, computes the backoff delay between attempts, and emits lifecycle events.",
+      "targetComponent": "resilience4j-retry/io.github.resilience4j.retry.internal.RetryImpl",
+      "relevantFiles": [
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/internal/RetryImpl.java", "importance": "core" },
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/RetryConfig.java", "importance": "core" },
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/Retry.java", "importance": "supporting" },
+        { "path": "resilience4j-core/src/main/java/io/github/resilience4j/core/IntervalBiFunction.java", "importance": "core" },
+        { "path": "resilience4j-core/src/main/java/io/github/resilience4j/core/IntervalFunction.java", "importance": "supporting" },
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/event/RetryOnRetryEvent.java", "importance": "supporting" },
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/event/RetryOnErrorEvent.java", "importance": "supporting" }
+      ],
+      "plausibleUnnecessaryFiles": [
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/IntervalFunction.java" },
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/internal/InMemoryRetryRegistry.java" },
+        { "path": "resilience4j-micrometer/src/main/java/io/github/resilience4j/micrometer/tagged/TaggedRetryMetrics.java" },
+        { "path": "resilience4j-retry/src/main/java/io/github/resilience4j/retry/utils/MetricNames.java" }
+      ],
+      "suggestedBudgets": [1500, 4000, 8000]
+    },
+    {
+      "taskId": "r4j-t2",
+      "repo": "resilience4j",
+      "category": "modification-impact",
+      "taskQuery": "We're considering changing RateLimiter.drainPermissions() to return the number of permits actually drained instead of void, and making sure the drained event accurately reports that count. Which production classes and tests are impacted?",
+      "targetComponent": "resilience4j-ratelimiter/io.github.resilience4j.ratelimiter.RateLimiter",
+      "relevantFiles": [
+        { "path": "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/RateLimiter.java", "importance": "core" },
+        { "path": "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/internal/AtomicRateLimiter.java", "importance": "core" },
+        { "path": "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/internal/SemaphoreBasedRateLimiter.java", "importance": "core" },
+        { "path": "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/event/RateLimiterOnDrainedEvent.java", "importance": "supporting" },
+        { "path": "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/RateLimiterConfig.java", "importance": "supporting" },
+        { "path": "resilience4j-ratelimiter/src/test/java/io/github/resilience4j/ratelimiter/internal/RateLimitersImplementationTest.java", "importance": "core" },
+        { "path": "resilience4j-ratelimiter/src/test/java/io/github/resilience4j/ratelimiter/RateLimiterWithConditionalDrainTest.java", "importance": "supporting" }
+      ],
+      "plausibleUnnecessaryFiles": [
+        { "path": "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/internal/InMemoryRateLimiterRegistry.java" },
+        { "path": "resilience4j-ratelimiter/src/main/java/io/github/resilience4j/ratelimiter/RequestNotPermitted.java" },
+        { "path": "resilience4j-micrometer/src/main/java/io/github/resilience4j/micrometer/tagged/TaggedRateLimiterMetrics.java" },
+        { "path": "resilience4j-bulkhead/src/main/java/io/github/resilience4j/bulkhead/internal/SemaphoreBulkhead.java" }
+      ],
+      "suggestedBudgets": [1500, 4000, 8000]
+    },
+    {
+      "taskId": "r4j-t3",
+      "repo": "resilience4j",
+      "category": "cross-module-investigation",
+      "taskQuery": "A custom java.time.Clock configured on CircuitBreakerConfig works with the default synchronized time-based sliding window, but seems completely ignored when switching to the lock-free strategy. Trace where the clock is lost across modules and why.",
+      "targetComponent": "resilience4j-circuitbreaker/io.github.resilience4j.circuitbreaker.internal.CircuitBreakerMetrics",
+      "relevantFiles": [
+        { "path": "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerMetrics.java", "importance": "core" },
+        { "path": "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java", "importance": "core" },
+        { "path": "resilience4j-core/src/main/java/io/github/resilience4j/core/metrics/SlidingTimeWindowMetrics.java", "importance": "core" },
+        { "path": "resilience4j-core/src/main/java/io/github/resilience4j/core/metrics/LockFreeSlidingTimeWindowMetrics.java", "importance": "core" },
+        { "path": "resilience4j-core/src/main/java/io/github/resilience4j/core/Clock.java", "importance": "core" },
+        { "path": "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachine.java", "importance": "supporting" },
+        { "path": "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerMetricsTest.java", "importance": "supporting" }
+      ],
+      "plausibleUnnecessaryFiles": [
+        { "path": "resilience4j-core/src/main/java/io/github/resilience4j/core/metrics/FixedSizeSlidingWindowMetrics.java" },
+        { "path": "resilience4j-core/src/main/java/io/github/resilience4j/core/metrics/LockFreeFixedSizeSlidingWindowMetrics.java" },
+        { "path": "resilience4j-micrometer/src/main/java/io/github/resilience4j/micrometer/tagged/AbstractCircuitBreakerMetrics.java" },
+        { "path": "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/SchedulerFactory.java" }
+      ],
+      "suggestedBudgets": [1500, 4000, 8000]
+    }
+  ]
+}
