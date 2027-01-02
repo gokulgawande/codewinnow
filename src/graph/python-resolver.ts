@@ -504,6 +504,36 @@ function findEnclosingPackageRoot(fromPath: string, packageRootSet: Set<string>)
   return '';
 }
 
+function addParentInitEdges(
+  targetPath: string,
+  boundaryRoot: string,
+  includeBoundary: boolean,
+  fromPath: string,
+  fileSet: Set<string>,
+  resolved: Set<string>
+): void {
+  let dir = path.posix.dirname(targetPath);
+  if (dir === '.') dir = '';
+
+  while (true) {
+    if (boundaryRoot && dir !== boundaryRoot && !dir.startsWith(`${boundaryRoot}/`)) {
+      break;
+    }
+    if (dir === boundaryRoot && !includeBoundary) {
+      break;
+    }
+    const initFile = dir ? `${dir}/__init__.py` : '__init__.py';
+    if (fileSet.has(initFile) && initFile !== fromPath) {
+      resolved.add(initFile);
+    }
+    if (dir === boundaryRoot || dir === '') {
+      break;
+    }
+    const parent = path.posix.dirname(dir);
+    dir = parent === '.' ? '' : parent;
+  }
+}
+
 function resolvePythonImport(
   fromPath: string,
   importerPackageRoot: string,
@@ -527,11 +557,13 @@ function resolvePythonImport(
       const baseTarget = resolveModuleInBase(targetBase, ref.module, fileSet);
       if (baseTarget && baseTarget !== fromPath) {
         resolved.add(baseTarget);
+        addParentInitEdges(baseTarget, targetBase, true, fromPath, fileSet, resolved);
       }
       for (const name of ref.importedNames) {
         const subTarget = resolveModuleInBase(targetBase, `${ref.module}.${name}`, fileSet);
         if (subTarget && subTarget !== fromPath) {
           resolved.add(subTarget);
+          addParentInitEdges(subTarget, targetBase, true, fromPath, fileSet, resolved);
         }
       }
     } else {
@@ -540,6 +572,7 @@ function resolvePythonImport(
         const subTarget = resolveModuleInBase(targetBase, name, fileSet);
         if (subTarget && subTarget !== fromPath) {
           resolved.add(subTarget);
+          addParentInitEdges(subTarget, targetBase, true, fromPath, fileSet, resolved);
         } else {
           hasUnresolvedName = true;
         }
@@ -563,7 +596,7 @@ function resolvePythonImport(
     return [];
   }
 
-  const resolveByLocality = (dottedModule: string): string | null => {
+  const resolveByLocality = (dottedModule: string): { target: string; root: string } | null => {
     const dotIdx = dottedModule.indexOf('.');
     const topSegment = dotIdx === -1 ? dottedModule : dottedModule.slice(0, dotIdx);
     const candidateRoots = rootIndex.byTopSegment.get(topSegment);
@@ -571,39 +604,43 @@ function resolvePythonImport(
       return null;
     }
 
-    const localMatches = new Set<string>();
-    const otherMatches = new Set<string>();
+    const localMatches = new Map<string, string>();
+    const otherMatches = new Map<string, string>();
 
     for (const entry of candidateRoots) {
       const hit = resolveModuleInBase(entry.root, dottedModule, fileSet);
       if (!hit) continue;
       if (entry.packageRoot === importerPackageRoot) {
-        localMatches.add(hit);
+        if (!localMatches.has(hit)) localMatches.set(hit, entry.root);
       } else {
-        otherMatches.add(hit);
+        if (!otherMatches.has(hit)) otherMatches.set(hit, entry.root);
       }
     }
 
     if (localMatches.size === 1) {
-      return Array.from(localMatches)[0];
+      const [target, root] = localMatches.entries().next().value!;
+      return { target, root };
     }
     if (localMatches.size > 1) {
       return null;
     }
     if (otherMatches.size === 1) {
-      return Array.from(otherMatches)[0];
+      const [target, root] = otherMatches.entries().next().value!;
+      return { target, root };
     }
     return null;
   };
 
   const baseTarget = resolveByLocality(ref.module);
-  if (baseTarget && baseTarget !== fromPath) {
-    resolved.add(baseTarget);
+  if (baseTarget && baseTarget.target !== fromPath) {
+    resolved.add(baseTarget.target);
+    addParentInitEdges(baseTarget.target, baseTarget.root, false, fromPath, fileSet, resolved);
   }
   for (const name of ref.importedNames) {
     const subTarget = resolveByLocality(`${ref.module}.${name}`);
-    if (subTarget && subTarget !== fromPath) {
-      resolved.add(subTarget);
+    if (subTarget && subTarget.target !== fromPath) {
+      resolved.add(subTarget.target);
+      addParentInitEdges(subTarget.target, subTarget.root, false, fromPath, fileSet, resolved);
     }
   }
 

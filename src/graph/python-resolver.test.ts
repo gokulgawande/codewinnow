@@ -147,6 +147,7 @@ describe('Python Resolver — Reliability Slice 1 Regressions', () => {
       'packages/api/src/api/models.py',
     ]);
     expect(Array.from(graph.imports.get('packages/worker/worker/runner.py')!)).toEqual([
+      'packages/worker/worker/__init__.py',
       'packages/worker/worker/jobs.py',
     ]);
     expect(Array.from(graph.imports.get('packages/hybrid/src/hybrid/core.py')!)).toEqual([
@@ -312,5 +313,97 @@ describe('Python Resolver — Reliability Slice 1 Regressions', () => {
       `packages/pkg_${count - 1}/src/pkg${count - 1}/models.py`,
     ]);
     expect(elapsedMs).toBeLessThan(10000);
+  });
+
+  it('P-H4: emits parent __init__.py edges for clean relative, dotted, and absolute imports (click shapes)', () => {
+    const files: ValidatedFile[] = [
+      makePyFile('src/click/__init__.py', 'VERSION = "1.0"\n'),
+      makePyFile('src/click/types.py', 'class ParamType:\n    pass\n'),
+      makePyFile('src/click/_compat.py', 'PY = 3\n'),
+      makePyFile('src/click/formatting.py', 'def wrap():\n    pass\n'),
+      makePyFile('src/click/termui.py', 'def echo():\n    pass\n'),
+      makePyFile('src/click/utils.py', 'def make_str():\n    pass\n'),
+      makePyFile('src/click/core.py', 'from . import types\n'),
+      makePyFile('src/click/testing.py', 'from . import _compat, formatting, termui, utils\n'),
+      makePyFile('pkg/__init__.py', ''),
+      makePyFile('pkg/sub.py', 'VALUE = 1\n'),
+      makePyFile('caller_from.py', 'from pkg import sub\n'),
+      makePyFile('caller_dotted.py', 'import pkg.sub\n'),
+    ];
+
+    const graph = buildLocalDependencyGraph(files);
+
+    // Relative single-name and multi-name imports where every name resolves cleanly
+    expect(Array.from(graph.imports.get('src/click/core.py')!).sort()).toEqual([
+      'src/click/__init__.py',
+      'src/click/types.py',
+    ]);
+    expect(Array.from(graph.imports.get('src/click/testing.py')!).sort()).toEqual([
+      'src/click/__init__.py',
+      'src/click/_compat.py',
+      'src/click/formatting.py',
+      'src/click/termui.py',
+      'src/click/utils.py',
+    ]);
+
+    // Absolute `from pkg import sub` and `import pkg.sub`
+    expect(Array.from(graph.imports.get('caller_from.py')!).sort()).toEqual([
+      'pkg/__init__.py',
+      'pkg/sub.py',
+    ]);
+    expect(Array.from(graph.imports.get('caller_dotted.py')!).sort()).toEqual([
+      'pkg/__init__.py',
+      'pkg/sub.py',
+    ]);
+  });
+
+  it('P-H4: walks nested package __init__.py up to resolution root without crossing root boundary', () => {
+    const srcRootFiles: ValidatedFile[] = [
+      makePyFile('__init__.py', ''),
+      makePyFile('src/__init__.py', ''),
+      makePyFile('src/a/__init__.py', ''),
+      makePyFile('src/a/b/__init__.py', ''),
+      makePyFile('src/a/b/c.py', 'VAL = 1\n'),
+      makePyFile('src/consumer_src.py', 'import a.b.c\n'),
+      makePyFile('consumer_root.py', 'import src.a.b.c\n'),
+    ];
+
+    const graph = buildLocalDependencyGraph(srcRootFiles);
+    // Resolved under `src` root: includes src/a and src/a/b, must NOT include src/__init__.py or root __init__.py
+    expect(Array.from(graph.imports.get('src/consumer_src.py')!).sort()).toEqual([
+      'src/a/__init__.py',
+      'src/a/b/__init__.py',
+      'src/a/b/c.py',
+    ]);
+    // Resolved under repo root: includes src, src/a, src/a/b, must NOT include repo root __init__.py
+    expect(Array.from(graph.imports.get('consumer_root.py')!).sort()).toEqual([
+      'src/__init__.py',
+      'src/a/__init__.py',
+      'src/a/b/__init__.py',
+      'src/a/b/c.py',
+    ]);
+  });
+
+  it('P-H4: emits no phantom __init__.py for namespace packages, keeps abstention, and is deterministic under reversed order', () => {
+    const files: ValidatedFile[] = [
+      makePyFile('ns_pkg/sub/mod.py', 'X = 1\n'),
+      makePyFile('ns_caller.py', 'import ns_pkg.sub.mod\n'),
+      makePyFile('pkg_a/__init__.py', ''),
+      makePyFile('pkg_a/shared.py', 'A = 1\n'),
+      makePyFile('src/pkg_a/__init__.py', ''),
+      makePyFile('src/pkg_a/shared.py', 'B = 2\n'),
+      makePyFile('other/ambig.py', 'import pkg_a.shared\n'),
+    ];
+
+    const fwd = buildLocalDependencyGraph(files);
+    const rev = buildLocalDependencyGraph([...files].reverse());
+
+    expect(Array.from(fwd.imports.get('ns_caller.py')!)).toEqual(['ns_pkg/sub/mod.py']);
+    // Tied multi-root import abstains completely (no parent __init__.py leaked either)
+    expect(fwd.imports.get('other/ambig.py')?.size ?? 0).toBe(0);
+
+    expect(Array.from(fwd.imports.get('ns_caller.py')!)).toEqual(
+      Array.from(rev.imports.get('ns_caller.py')!)
+    );
   });
 });

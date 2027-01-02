@@ -123,7 +123,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.4.0';
+export const ALGORITHM_VERSION = '1.4.1';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -708,6 +708,22 @@ function expandGraph(
       : sortedLexical.filter(c => !isTestFile(c.file.relativePath));
   const seedPool = prodSeeds.length > 0 ? prodSeeds : sortedLexical;
 
+function isPythonInitFile(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, '/').toLowerCase();
+  return normalized === '__init__.py' || normalized.endsWith('/__init__.py');
+}
+
+function getNormalizedOutDegree(imports: Set<string> | undefined): number {
+  if (!imports || imports.size === 0) return 1;
+  let count = 0;
+  for (const target of imports) {
+    if (!isPythonInitFile(target)) {
+      count++;
+    }
+  }
+  return Math.max(1, count);
+}
+
   const maxLexicalScore = seedPool.length > 0 ? seedPool[0].lexicalScore : 0;
   const topSeeds = seedPool
     .filter(c => c.lexicalScore >= Math.max(SEED_SCORE_THRESHOLD, maxLexicalScore * SEED_RELATIVE_FRACTION))
@@ -722,7 +738,7 @@ function expandGraph(
     // 1-hop outgoing dependencies (files imported by seed), dampened by target in-degree
     // so shared dependency hubs (e.g. ports/types) do not overpower focused helpers.
     const directImports = graph.imports.get(seedPath) || new Set();
-    const outDegree = Math.max(1, directImports.size);
+    const outDegree = getNormalizedOutDegree(directImports);
     const normFactor = 1.0 / outDegree;
 
     for (const depPath of directImports) {
@@ -741,7 +757,7 @@ function expandGraph(
         // 2-hop outgoing dependencies
         if (maxHops >= 2) {
           const hop2Imports = graph.imports.get(depPath) || new Set();
-          const hop2OutDeg = Math.max(1, hop2Imports.size);
+          const hop2OutDeg = getNormalizedOutDegree(hop2Imports);
           const hop2Norm = 1.0 / hop2OutDeg;
           for (const dep2Path of hop2Imports) {
             const dep2 = candidates.get(dep2Path);
@@ -771,7 +787,7 @@ function expandGraph(
       if (imp && impPath !== seedPath) {
         const isTestImp = isTestFile(impPath);
         const impWeight = isTestImp ? (testIntent ? DECAY_TEST_IMPORTER_WITH_INTENT : DECAY_TEST_IMPORTER) : 1.0;
-        const impOutDegree = Math.max(1, graph.imports.get(impPath)?.size || 1);
+        const impOutDegree = getNormalizedOutDegree(graph.imports.get(impPath));
         const callerHubDampening = 1.0 / Math.sqrt(impOutDegree);
         const boost1 = seed.lexicalScore * DECAY_IMPORTER_DEPENDENCY * inNormFactor * impWeight * callerHubDampening;
         if (boost1 > imp.graphBoost) {
@@ -791,7 +807,7 @@ function expandGraph(
             if (imp2 && imp2Path !== seedPath && imp2Path !== impPath) {
               const isTestImp2 = isTestFile(imp2Path);
               const impWeight2 = isTestImp2 ? (testIntent ? DECAY_TEST_IMPORTER_WITH_INTENT : DECAY_TEST_IMPORTER) : 1.0;
-              const imp2OutDegree = Math.max(1, graph.imports.get(imp2Path)?.size || 1);
+              const imp2OutDegree = getNormalizedOutDegree(graph.imports.get(imp2Path));
               const callerHubDampening2 = 1.0 / Math.sqrt(imp2OutDegree);
               const boost2 = boost1 * DECAY_SECOND_HOP * hop2InNorm * impWeight2 * callerHubDampening2;
               if (boost2 > imp2.graphBoost) {
