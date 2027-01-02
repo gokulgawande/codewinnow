@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { ValidatedFile } from '../types.js';
-import { LocalDependencyGraph, addGraphEdge } from './types.js';
+import { LocalDependencyGraph, addGraphEdge, makeEdgeKey } from './types.js';
 
 const SQL_EXTENSIONS = new Set(['.sql']);
 const YAML_EXTENSIONS = new Set(['.yml', '.yaml']);
@@ -64,9 +64,76 @@ function parseQualifiedIdentifier(raw: string): ParsedSqlIdentifier | null {
 }
 
 /**
+ * Matches a PostgreSQL dollar-quote delimiter at `idx` (`$$` or `$tag$`).
+ * Returns the full delimiter string if present, or `null`.
+ */
+function matchDollarQuoteTag(text: string, idx: number): string | null {
+  if (text[idx] !== '$') return null;
+  const len = text.length;
+  let j = idx + 1;
+  if (j < len && text[j] === '$') {
+    return '$$';
+  }
+  if (j < len && /[A-Za-z_]/.test(text[j])) {
+    j++;
+    while (j < len && /[A-Za-z0-9_]/.test(text[j])) {
+      j++;
+    }
+    if (j < len && text[j] === '$') {
+      return text.slice(idx, j + 1);
+    }
+  }
+  return null;
+}
+
+/**
+ * Skips a PostgreSQL escape string `E'...'` / `e'...'` starting at `idx`,
+ * returning the index immediately after the closing quote (or EOF).
+ */
+function skipEscapeString(text: string, idx: number, preserveNewlinesOut?: string[]): number {
+  const len = text.length;
+  let i = idx + 2;
+  while (i < len) {
+    if (text[i] === '\\' && i + 1 < len) {
+      if (preserveNewlinesOut && text[i + 1] === '\n') preserveNewlinesOut.push('\n');
+      i += 2;
+      continue;
+    }
+    if (text[i] === "'") {
+      if (i + 1 < len && text[i + 1] === "'") {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    if (preserveNewlinesOut && text[i] === '\n') preserveNewlinesOut.push('\n');
+    i++;
+  }
+  return len;
+}
+
+/**
+ * Registers a SQL/dbt graph edge with `dbt-ref` taking precedence over `sql-lineage`
+ * for the same `(fromPath, toPath)` pair regardless of emission order.
+ */
+function addSqlGraphEdge(
+  graph: LocalDependencyGraph,
+  fromPath: string,
+  toPath: string,
+  edgeKind: 'dbt-ref' | 'sql-lineage'
+): void {
+  const existing = graph.edgeKinds?.get(makeEdgeKey(fromPath, toPath));
+  if (edgeKind === 'sql-lineage' && existing === 'dbt-ref') {
+    return;
+  }
+  addGraphEdge(graph, fromPath, toPath, edgeKind);
+}
+
+/**
  * Pass 1: Extracts dbt `{{ ref(...) }}` and `{{ source(...) }}` calls from Jinja blocks
- * outside SQL comments, SQL string literals, and dynamic Jinja control blocks (`for`/`if`/`macro`),
- * returning the SQL text with Jinja comments, tags, and expressions blanked out.
+ * outside SQL comments, SQL string literals (including `E'...'` and dollar-quoted strings),
+ * and dynamic Jinja control blocks (`for`/`if`/`macro`), returning the SQL text with Jinja
+ * comments, tags, and expressions blanked out.
  */
 export function extractJinjaAndStrip(content: string): DbtRefExtraction {
   const refs: string[] = [];
@@ -106,6 +173,29 @@ export function extractJinjaAndStrip(content: string): DbtRefExtraction {
       }
       out.push(content.slice(start, i));
       continue;
+    }
+
+    // Dollar-quoted string literal ($$...$$ or $tag$...$tag$): preserve for Pass 2, ignore Jinja inside
+    if (ch === '$') {
+      const tag = matchDollarQuoteTag(content, i);
+      if (tag) {
+        const start = i;
+        const closeIdx = content.indexOf(tag, i + tag.length);
+        i = closeIdx === -1 ? len : closeIdx + tag.length;
+        out.push(content.slice(start, i));
+        continue;
+      }
+    }
+
+    // PostgreSQL-style escape string E'...': preserve for Pass 2, ignore Jinja inside
+    if ((ch === 'E' || ch === 'e') && next === "'") {
+      const prev = i > 0 ? content[i - 1] : '';
+      if (!/[A-Za-z0-9_$]/.test(prev)) {
+        const start = i;
+        i = skipEscapeString(content, i);
+        out.push(content.slice(start, i));
+        continue;
+      }
     }
 
     // SQL single-quoted string literal: preserve for Pass 2 stripping, ignore Jinja inside
@@ -220,7 +310,8 @@ export function extractJinjaAndStrip(content: string): DbtRefExtraction {
 }
 
 /**
- * Pass 2: Strips SQL `--` line comments, `/* *\/` block comments, and single-quoted string literals.
+ * Pass 2: Strips SQL `--` line comments, `/* *\/` block comments, single-quoted string literals,
+ * `E'...'` escape strings, and dollar-quoted strings (`$$...$$`, `$tag$...$tag$`).
  * Preserves newlines and leaves quoted identifiers (`"x"`, `` `x` ``, `[x]`) intact.
  */
 export function stripSqlCommentsAndStrings(sql: string): string {
@@ -255,28 +346,26 @@ export function stripSqlCommentsAndStrings(sql: string): string {
       continue;
     }
 
+    // Dollar-quoted string literal ($$...$$ or $tag$...$tag$)
+    if (ch === '$') {
+      const tag = matchDollarQuoteTag(sql, i);
+      if (tag) {
+        const closeIdx = sql.indexOf(tag, i + tag.length);
+        const end = closeIdx === -1 ? len : closeIdx + tag.length;
+        for (let k = i; k < end; k++) {
+          if (sql[k] === '\n') out.push('\n');
+        }
+        out.push(' ');
+        i = end;
+        continue;
+      }
+    }
+
     // PostgreSQL-style escape string E'...'
     if ((ch === 'E' || ch === 'e') && next === "'") {
       const prev = i > 0 ? sql[i - 1] : '';
       if (!/[A-Za-z0-9_$]/.test(prev)) {
-        i += 2;
-        while (i < len) {
-          if (sql[i] === '\\' && i + 1 < len) {
-            if (sql[i + 1] === '\n') out.push('\n');
-            i += 2;
-            continue;
-          }
-          if (sql[i] === "'") {
-            if (i + 1 < len && sql[i + 1] === "'") {
-              i += 2;
-              continue;
-            }
-            i++;
-            break;
-          }
-          if (sql[i] === '\n') out.push('\n');
-          i++;
-        }
+        i = skipEscapeString(sql, i, out);
         out.push(' ');
         continue;
       }
@@ -319,6 +408,7 @@ function parseDbtYamlSources(content: string): Array<{ source: string; table: st
   let currentSource: string | null = null;
   let sourceItemIndent: number | null = null;
   let tablesIndent: number | null = null;
+  let tableItemIndent: number | null = null;
 
   for (const rawLine of lines) {
     // Strip YAML line comments outside quotes
@@ -335,6 +425,7 @@ function parseDbtYamlSources(content: string): Array<{ source: string; table: st
       currentSource = null;
       sourceItemIndent = null;
       tablesIndent = null;
+      tableItemIndent = null;
     }
 
     if (/^sources\s*:\s*$/.test(stripped)) {
@@ -342,6 +433,7 @@ function parseDbtYamlSources(content: string): Array<{ source: string; table: st
       currentSource = null;
       sourceItemIndent = null;
       tablesIndent = null;
+      tableItemIndent = null;
       continue;
     }
 
@@ -349,27 +441,34 @@ function parseDbtYamlSources(content: string): Array<{ source: string; table: st
 
     if (tablesIndent !== null && indent <= tablesIndent && !/^tables\s*:/.test(stripped)) {
       tablesIndent = null;
+      tableItemIndent = null;
     }
 
-    // Source item: `- name: <source>`
+    // Source item: `- name: <source>` (only at the source list's own indent level)
     if (tablesIndent === null) {
       const srcMatch = /^-\s*name\s*:\s*(['"]?)([A-Za-z0-9_.-]+)\1\s*$/.exec(stripped);
-      if (srcMatch && (sourceItemIndent === null || indent <= sourceItemIndent)) {
+      if (srcMatch && (sourceItemIndent === null || indent === sourceItemIndent)) {
         currentSource = srcMatch[2];
         sourceItemIndent = indent;
         continue;
       }
       if (/^tables\s*:\s*$/.test(stripped) && currentSource !== null) {
         tablesIndent = indent;
+        tableItemIndent = null;
         continue;
       }
       continue;
     }
 
-    // Table item under `tables:`
+    // Table item under `tables:` — ignore nested entries (e.g. `columns: - name: id`)
     const tblMatch = /^-\s*name\s*:\s*(['"]?)([A-Za-z0-9_.-]+)\1\s*$/.exec(stripped);
-    if (tblMatch && currentSource !== null) {
-      results.push({ source: currentSource, table: tblMatch[2] });
+    if (tblMatch && currentSource !== null && indent > tablesIndent) {
+      if (tableItemIndent === null) {
+        tableItemIndent = indent;
+      }
+      if (indent === tableItemIndent) {
+        results.push({ source: currentSource, table: tblMatch[2] });
+      }
     }
   }
 
@@ -447,7 +546,7 @@ function extractCteNames(strippedSql: string): Set<string> {
 }
 
 /**
- * Extracts CREATE [OR REPLACE] [TEMP|TEMPORARY] TABLE|VIEW [IF NOT EXISTS] definitions.
+ * Extracts CREATE [OR REPLACE] [LOCAL|GLOBAL] [TEMP|TEMPORARY] (TABLE|[MATERIALIZED] VIEW) [IF NOT EXISTS] definitions.
  */
 function extractCreatedObjects(strippedSql: string): {
   permanent: ParsedSqlIdentifier[];
@@ -456,7 +555,7 @@ function extractCreatedObjects(strippedSql: string): {
   const permanent: ParsedSqlIdentifier[] = [];
   const tempNames = new Set<string>();
   const createRe = new RegExp(
-    `\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:(TEMP|TEMPORARY)\\s+)?(?:TABLE|VIEW)\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED_IDENT_SRC})`,
+    `\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:(?:LOCAL|GLOBAL)\\s+)?(?:(TEMP|TEMPORARY)\\s+)?(?:(?:MATERIALIZED\\s+)?VIEW|TABLE)\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED_IDENT_SRC})`,
     'gi'
   );
 
@@ -489,7 +588,56 @@ const NON_TABLE_KEYWORDS = new Set([
   'only',
 ]);
 
+/**
+ * Blanks out `FROM` keywords at depth 1 inside special-form SQL functions
+ * (`EXTRACT`, `TRIM`, `SUBSTRING`, `OVERLAY`) so their argument separator is
+ * never treated as a table reference (while keeping nested subqueries intact).
+ */
+function maskSpecialFormFromKeywords(strippedSql: string): string {
+  const chars = strippedSql.split('');
+  const fnRe = /\b(?:EXTRACT|TRIM|SUBSTRING|OVERLAY)\s*\(/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = fnRe.exec(strippedSql)) !== null) {
+    let depth = 1;
+    let i = match.index + match[0].length;
+    while (i < strippedSql.length && depth > 0) {
+      const ch = strippedSql[i];
+      if (ch === '(') {
+        depth++;
+        i++;
+        continue;
+      }
+      if (ch === ')') {
+        depth--;
+        i++;
+        continue;
+      }
+      if (depth === 1 && (ch === 'F' || ch === 'f')) {
+        const prev = i > 0 ? strippedSql[i - 1] : '';
+        const next = i + 4 < strippedSql.length ? strippedSql[i + 4] : '';
+        if (
+          strippedSql.slice(i, i + 4).toUpperCase() === 'FROM' &&
+          !/[A-Za-z0-9_$]/.test(prev) &&
+          !/[A-Za-z0-9_$]/.test(next)
+        ) {
+          chars[i] = ' ';
+          chars[i + 1] = ' ';
+          chars[i + 2] = ' ';
+          chars[i + 3] = ' ';
+          i += 4;
+          continue;
+        }
+      }
+      i++;
+    }
+  }
+
+  return chars.join('');
+}
+
 function extractTableReferences(strippedSql: string): ParsedSqlIdentifier[] {
+  const maskedSql = maskSpecialFormFromKeywords(strippedSql);
   const refs: ParsedSqlIdentifier[] = [];
   const refRe = new RegExp(
     `\\b(?:FROM|JOIN|INSERT\\s+INTO|UPDATE|DELETE\\s+FROM)\\s+(?:ONLY\\s+)?(${QUALIFIED_IDENT_SRC})`,
@@ -497,15 +645,15 @@ function extractTableReferences(strippedSql: string): ParsedSqlIdentifier[] {
   );
 
   let match: RegExpExecArray | null;
-  while ((match = refRe.exec(strippedSql)) !== null) {
+  while ((match = refRe.exec(maskedSql)) !== null) {
     const rawIdent = match[1];
     const afterIdx = match.index + match[0].length;
     let lookIdx = afterIdx;
-    while (lookIdx < strippedSql.length && /\s/.test(strippedSql[lookIdx])) {
+    while (lookIdx < maskedSql.length && /\s/.test(maskedSql[lookIdx])) {
       lookIdx++;
     }
     // Exclude table functions: `FROM generate_series(...)` / `JOIN unnest(...)`
-    if (strippedSql[lookIdx] === '(') {
+    if (maskedSql[lookIdx] === '(') {
       // Allow INSERT INTO tbl(col1, col2) VALUES ...
       const prefix = match[0].slice(0, match[0].length - rawIdent.length);
       if (!/\bINSERT\s+INTO\b/i.test(prefix)) {
@@ -700,7 +848,7 @@ export function resolveSqlGraphEdges(
     for (const refName of item.jinja.refs) {
       const candidates = modelsByStem.get(refName.toLowerCase());
       if (candidates && candidates.length === 1 && candidates[0].normPath !== item.normPath) {
-        addGraphEdge(graph, item.origPath, candidates[0].origPath, 'dbt-ref');
+        addSqlGraphEdge(graph, item.origPath, candidates[0].origPath, 'dbt-ref');
       }
     }
 
@@ -711,7 +859,7 @@ export function resolveSqlGraphEdges(
       if (defs && defs.size === 1) {
         const targetOrig = Array.from(defs)[0];
         if (targetOrig !== item.origPath) {
-          addGraphEdge(graph, item.origPath, targetOrig, 'dbt-ref');
+          addSqlGraphEdge(graph, item.origPath, targetOrig, 'dbt-ref');
         }
       }
     }
@@ -735,7 +883,7 @@ export function resolveSqlGraphEdges(
           if (schemaHits.size === 1) {
             const targetOrig = Array.from(schemaHits)[0];
             if (targetOrig !== item.origPath) {
-              addGraphEdge(graph, item.origPath, targetOrig, 'sql-lineage');
+              addSqlGraphEdge(graph, item.origPath, targetOrig, 'sql-lineage');
             }
           }
           // If schemaHits.size > 1: ambiguous -> abstain
@@ -758,7 +906,7 @@ export function resolveSqlGraphEdges(
       if (schemaLower && entry.schemaLower && schemaLower !== entry.schemaLower) {
         continue;
       }
-      addGraphEdge(graph, item.origPath, targetOrig, 'sql-lineage');
+      addSqlGraphEdge(graph, item.origPath, targetOrig, 'sql-lineage');
     }
   }
 

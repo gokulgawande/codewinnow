@@ -1026,13 +1026,22 @@ export function selectTaskFiles(
       c.supportingPaths.size > 0;
     const ext = path.extname(c.file.relativePath).toLowerCase();
     const isCode = CODE_EXTENSIONS.has(ext);
+    const isDbtSourceYaml =
+      (ext === '.yml' || ext === '.yaml') &&
+      Array.from(c.dependencyEdges.values()).some(
+        edge => edge.direction === 'imported-by' && edge.edgeKind === 'dbt-ref'
+      );
 
     let omissionReason: OmissionReasonCode | null = null;
     if (c.matchedTerms.size === 0 && !hasValidGraphRelation) {
       omissionReason = 'no-query-or-graph-match';
     } else if (c.isTest && c.matchedTerms.size === 0) {
       omissionReason = 'test-without-query-match';
-    } else if (!isCode && (c.matchedTerms.size === 0 || (!c.reasons.has('path-term-match') && c.lexicalScore < 10.0))) {
+    } else if (
+      !isCode &&
+      !isDbtSourceYaml &&
+      (c.matchedTerms.size === 0 || (!c.reasons.has('path-term-match') && c.lexicalScore < 10.0))
+    ) {
       omissionReason = 'non-code-insufficient-lexical';
     } else if (c.totalScore < cutoff) {
       omissionReason = 'below-score-cutoff';

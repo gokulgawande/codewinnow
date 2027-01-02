@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ValidatedFile } from '../types.js';
-import { buildLocalDependencyGraph, makeEdgeKey } from './index.js';
+import { buildLocalDependencyGraph, makeEdgeKey, resolveSqlGraphEdges } from './index.js';
 import { selectTaskFiles, ALGORITHM_VERSION, CODE_EXTENSIONS } from '../selector.js';
 
 function makeFile(relativePath: string, content: string): ValidatedFile {
@@ -208,5 +208,168 @@ describe('SQL / dbt Dependency Resolver (SQL Slice 1)', () => {
     const fwd = buildLocalDependencyGraph(files);
     const rev = buildLocalDependencyGraph([...files].reverse());
     expect(normalize(fwd)).toEqual(normalize(rev));
+  });
+
+  it('Fix 1: skips dollar-quoted strings ($$ and $body$) and E-string escapes in both passes', () => {
+    const files: ValidatedFile[] = [
+      makeFile('models/orders.sql', 'CREATE TABLE orders (id INT);\n'),
+      makeFile('models/phantom_obj.sql', 'SELECT 1;\n'),
+      makeFile(
+        'models/fn.sql',
+        [
+          "SELECT $$ {{ ref('orders') }} $$;",
+          "SELECT $body$ CREATE TABLE phantom_obj (id INT); SELECT * FROM orders; {{ ref('orders') }} $body$;",
+          "SELECT E'escaped quote \\' {{ ref(\\'orders\\') }} FROM orders';",
+          "SELECT e'another \\\\ {{ ref(\"orders\") }}';",
+        ].join('\n')
+      ),
+      makeFile('models/caller.sql', 'SELECT * FROM phantom_obj;\n'),
+    ];
+
+    const graph = buildLocalDependencyGraph(files);
+    expect(Array.from(graph.imports.get('models/fn.sql')!)).toEqual([]);
+    expect(Array.from(graph.imports.get('models/caller.sql')!)).toEqual([]);
+  });
+
+  it('Fix 2: ignores FROM inside extract(), trim(), substring(), and overlay() while keeping outer and subquery FROM', () => {
+    const files: ValidatedFile[] = [
+      makeFile('ddl/created_at.sql', 'CREATE TABLE created_at (id INT);\n'),
+      makeFile('ddl/col_a.sql', 'CREATE TABLE col_a (id INT);\n'),
+      makeFile('ddl/events.sql', 'CREATE TABLE events (id INT);\n'),
+      makeFile(
+        'queries/dates.sql',
+        [
+          'SELECT',
+          '  EXTRACT(YEAR FROM created_at) AS yr,',
+          "  TRIM('x' FROM col_a) AS trimmed,",
+          '  SUBSTRING(col_a FROM 1 FOR 3) AS sub,',
+          "  OVERLAY(col_a PLACING 'z' FROM 1 FOR 1) AS ovl,",
+          '  EXTRACT(MONTH FROM (SELECT created_at FROM events)) AS mo',
+          ';',
+        ].join('\n')
+      ),
+    ];
+
+    const graph = buildLocalDependencyGraph(files);
+    expect(Array.from(graph.imports.get('queries/dates.sql')!)).toEqual(['ddl/events.sql']);
+  });
+
+  it('Fix 3: dbt YAML parser registers only table-level entries, ignoring nested columns names', () => {
+    const files: ValidatedFile[] = [
+      makeFile(
+        'models/staging/sources.yml',
+        [
+          'version: 2',
+          'sources:',
+          '  - name: raw',
+          '    tables:',
+          '      - name: orders',
+          '        columns:',
+          '          - name: id',
+          '          - name: user_id',
+          '      - name: customers',
+          '        columns:',
+          '          - name: email',
+        ].join('\n')
+      ),
+      makeFile('models/marts/ok_ref.sql', "SELECT * FROM {{ source('raw', 'orders') }};\n"),
+      makeFile('models/marts/col_ref.sql', "SELECT * FROM {{ source('raw', 'id') }};\n"),
+      makeFile('models/marts/email_ref.sql', "SELECT * FROM {{ source('raw', 'email') }};\n"),
+    ];
+
+    const graph = buildLocalDependencyGraph(files);
+    expect(Array.from(graph.imports.get('models/marts/ok_ref.sql')!)).toEqual(['models/staging/sources.yml']);
+    expect(Array.from(graph.imports.get('models/marts/col_ref.sql')!)).toEqual([]);
+    expect(Array.from(graph.imports.get('models/marts/email_ref.sql')!)).toEqual([]);
+  });
+
+  it('Fix 4: handles LOCAL/GLOBAL TEMP tables as local-only and registers MATERIALIZED VIEW permanently', () => {
+    const files: ValidatedFile[] = [
+      makeFile('ddl/real_tbl.sql', 'CREATE TABLE shared_work (id INT);\n'),
+      makeFile(
+        'ddl/temps.sql',
+        [
+          'CREATE LOCAL TEMPORARY TABLE local_tmp (id INT);',
+          'CREATE GLOBAL TEMPORARY TABLE global_tmp (id INT);',
+          'CREATE LOCAL TEMP TABLE shared_work (id INT);',
+          'SELECT * FROM shared_work;',
+        ].join('\n')
+      ),
+      makeFile('ddl/matview.sql', 'CREATE OR REPLACE MATERIALIZED VIEW IF NOT EXISTS mv_summary AS SELECT 1 AS n;\n'),
+      makeFile(
+        'queries/use_objs.sql',
+        [
+          'SELECT * FROM local_tmp',
+          'JOIN global_tmp ON 1=1',
+          'JOIN mv_summary ON 1=1;',
+        ].join('\n')
+      ),
+    ];
+
+    const graph = buildLocalDependencyGraph(files);
+    // Temp table named shared_work in temps.sql shadows permanent shared_work locally
+    expect(Array.from(graph.imports.get('ddl/temps.sql')!)).toEqual([]);
+    // LOCAL/GLOBAL temp tables never resolve cross-file; MATERIALIZED VIEW resolves permanently
+    expect(Array.from(graph.imports.get('queries/use_objs.sql')!)).toEqual(['ddl/matview.sql']);
+  });
+
+  it('Fix 5: dbt-ref takes precedence over sql-lineage for the same file pair regardless of emission order', () => {
+    const files: ValidatedFile[] = [
+      makeFile('models/orders.sql', 'CREATE TABLE orders (id INT);\n'),
+      makeFile(
+        'models/mart.sql',
+        "SELECT * FROM {{ ref('orders') }} JOIN orders ON 1=1;\n"
+      ),
+    ];
+
+    // Order A: dbt-ref emitted before sql-lineage inside resolver
+    const graphA = buildLocalDependencyGraph(files);
+    expect(graphA.edgeKinds?.get(makeEdgeKey('models/mart.sql', 'models/orders.sql'))).toBe('dbt-ref');
+
+    // Order B: sql-lineage already recorded before dbt-ref is emitted
+    const normalizedToOriginal = new Map(files.map(f => [f.relativePath, f.relativePath]));
+    const fileSet = new Set(normalizedToOriginal.keys());
+    const graphB = {
+      imports: new Map(files.map(f => [f.relativePath, new Set<string>()])),
+      importedBy: new Map(files.map(f => [f.relativePath, new Set<string>()])),
+      edgeKinds: new Map<string, 'sql-lineage' | 'dbt-ref'>([
+        [makeEdgeKey('models/mart.sql', 'models/orders.sql'), 'sql-lineage'],
+      ]),
+    };
+    resolveSqlGraphEdges(files, normalizedToOriginal, fileSet, graphB);
+    expect(graphB.edgeKinds.get(makeEdgeKey('models/mart.sql', 'models/orders.sql'))).toBe('dbt-ref');
+  });
+
+  it('Fix 6: SQL seed using source() pulls its dbt YAML source definition into selection without admitting unrelated YAML', () => {
+    const files: ValidatedFile[] = [
+      makeFile(
+        'models/staging/sources.yml',
+        [
+          'version: 2',
+          'sources:',
+          '  - name: raw_billing',
+          '    tables:',
+          '      - name: invoices',
+        ].join('\n')
+      ),
+      makeFile(
+        'config/unrelated.yml',
+        [
+          'service: billing_worker',
+          'retries: 3',
+        ].join('\n')
+      ),
+      makeFile(
+        'models/marts/fct_quantum_invoices.sql',
+        "SELECT * FROM {{ source('raw_billing', 'invoices') }};\n"
+      ),
+    ];
+
+    const result = selectTaskFiles(files, 'fix fct_quantum_invoices logic');
+    const selected = new Set(result.selectedFiles.map(f => f.relativePath));
+
+    expect(selected.has('models/marts/fct_quantum_invoices.sql')).toBe(true);
+    expect(selected.has('models/staging/sources.yml')).toBe(true);
+    expect(selected.has('config/unrelated.yml')).toBe(false);
   });
 });
