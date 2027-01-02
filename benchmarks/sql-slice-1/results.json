@@ -1,0 +1,918 @@
+{
+  "generatedAt": "2027-01-02T09:22:20.608Z",
+  "algorithmVersion": "1.5.0",
+  "manifestSchemaVersion": "1.2.0",
+  "nodeVersion": "v22.23.4",
+  "codewinnowCommitSha": "f4b5b3a3249dd634b337c5603112ea284ccf12b5",
+  "budget": 4000,
+  "pooled": {
+    "tp": 133,
+    "fp": 0,
+    "fn": 65,
+    "emittedDbtRefEdges": 133,
+    "expectedInRepoEdges": 198,
+    "abstentions": {
+      "twoArgRef": 0,
+      "dynamicJinja": 71,
+      "ambiguousModelRef": 0,
+      "missingModelRef": 3,
+      "missingOrAmbiguousSourceYaml": 0,
+      "total": 74
+    },
+    "precision": 1,
+    "recall": 0.6717,
+    "fpRate": 0,
+    "stopRuleTriggered": false
+  },
+  "projects": [
+    {
+      "id": "jaffle",
+      "name": "dbt-labs/jaffle_shop_duckdb",
+      "url": "https://github.com/dbt-labs/jaffle_shop_duckdb",
+      "commitSha": "20cc904370818ceab08cf19f8fd196e9e81def88",
+      "manifestSource": "dbt parse (dbt-duckdb)",
+      "manifestSha256": "91bbeb8b06815b48b2dd7e77a68f2cdefcbb2569c607d72bc3c2c30f7ab636f1",
+      "validatedFileCount": 31,
+      "evaluatedModelCount": 5,
+      "expectedInRepoEdges": 5,
+      "emittedDbtRefEdges": 5,
+      "emittedSqlLineageFromModels": 0,
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "fpRate": 0,
+      "stopRuleTriggered": false,
+      "abstentions": {
+        "twoArgRef": 0,
+        "dynamicJinja": 0,
+        "ambiguousModelRef": 0,
+        "missingModelRef": 3,
+        "missingOrAmbiguousSourceYaml": 0,
+        "total": 3
+      },
+      "outOfScopeDeps": {
+        "externalModelDeps": 0,
+        "externalSourceDeps": 0,
+        "otherDeps": 3
+      },
+      "falsePositives": [],
+      "falseNegatives": []
+    },
+    {
+      "id": "github",
+      "name": "fivetran/dbt_github",
+      "url": "https://github.com/fivetran/dbt_github",
+      "commitSha": "14ea5cc2166b8e61b29756459fdb31f8df240087",
+      "manifestSource": "committed docs/manifest.json",
+      "manifestSha256": "b797e6731cac1f02d1279fa3ace39f01884d180149b0aba58f3aa85d7af40440",
+      "validatedFileCount": 116,
+      "evaluatedModelCount": 47,
+      "expectedInRepoEdges": 72,
+      "emittedDbtRefEdges": 50,
+      "emittedSqlLineageFromModels": 0,
+      "tp": 50,
+      "fp": 0,
+      "fn": 22,
+      "precision": 1,
+      "recall": 0.6944,
+      "fpRate": 0,
+      "stopRuleTriggered": false,
+      "abstentions": {
+        "twoArgRef": 0,
+        "dynamicJinja": 23,
+        "ambiguousModelRef": 0,
+        "missingModelRef": 0,
+        "missingOrAmbiguousSourceYaml": 0,
+        "total": 23
+      },
+      "outOfScopeDeps": {
+        "externalModelDeps": 0,
+        "externalSourceDeps": 0,
+        "otherDeps": 0
+      },
+      "falsePositives": [],
+      "falseNegatives": [
+        {
+          "from": "models/intermediate/int_github__issue_joined.sql",
+          "to": "models/intermediate/int_github__issue_assignees.sql",
+          "depKind": "model",
+          "depNodeId": "model.github.int_github__issue_assignees",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/intermediate/int_github__issue_joined.sql",
+          "to": "models/intermediate/int_github__issue_labels.sql",
+          "depKind": "model",
+          "depNodeId": "model.github.int_github__issue_labels",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/intermediate/int_github__issue_joined.sql",
+          "to": "models/intermediate/int_github__repository_teams.sql",
+          "depKind": "model",
+          "depNodeId": "model.github.int_github__repository_teams",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/intermediate/int_github__pull_request_reviewers.sql",
+          "to": "models/staging/stg_github__requested_reviewer_history.sql",
+          "depKind": "model",
+          "depNodeId": "model.github.stg_github__requested_reviewer_history",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/intermediate/int_github__pull_request_times.sql",
+          "to": "models/staging/stg_github__pull_request_review.sql",
+          "depKind": "model",
+          "depNodeId": "model.github.stg_github__pull_request_review",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/intermediate/int_github__pull_request_times.sql",
+          "to": "models/staging/stg_github__pull_request.sql",
+          "depKind": "model",
+          "depNodeId": "model.github.stg_github__pull_request",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/intermediate/int_github__pull_request_times.sql",
+          "to": "models/staging/stg_github__requested_reviewer_history.sql",
+          "depKind": "model",
+          "depNodeId": "model.github.stg_github__requested_reviewer_history",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__issue_assignee_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.issue_assignee",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__issue_closed_history_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.issue_closed_history",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__issue_comment_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.issue_comment",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__issue_label_history_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.issue_label_history",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__issue_label_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.issue_label",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__issue_merged_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.issue_merged",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__issue_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.issue",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__label_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.label",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__pull_request_review_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.pull_request_review",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__pull_request_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.pull_request",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__repo_team_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.repo_team",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__repository_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.repository",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__requested_reviewer_history_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.requested_reviewer_history",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__team_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.team",
+          "cause": "source-yaml-missing-or-ambiguous"
+        },
+        {
+          "from": "models/staging/tmp/stg_github__user_tmp.sql",
+          "to": "models/staging/src_github.yml",
+          "depKind": "source",
+          "depNodeId": "source.github.github.user",
+          "cause": "source-yaml-missing-or-ambiguous"
+        }
+      ]
+    },
+    {
+      "id": "stripe",
+      "name": "fivetran/dbt_stripe",
+      "url": "https://github.com/fivetran/dbt_stripe",
+      "commitSha": "348c8954b5517995e3e0a90e21b7ab2fc59d3bf2",
+      "manifestSource": "committed docs/manifest.json",
+      "manifestSha256": "bac7e155352cfc0b81648e69b73958ea180541334bf2ee5ebe84f095437dc206",
+      "validatedFileCount": 183,
+      "evaluatedModelCount": 69,
+      "expectedInRepoEdges": 121,
+      "emittedDbtRefEdges": 78,
+      "emittedSqlLineageFromModels": 0,
+      "tp": 78,
+      "fp": 0,
+      "fn": 43,
+      "precision": 1,
+      "recall": 0.6446,
+      "fpRate": 0,
+      "stopRuleTriggered": false,
+      "abstentions": {
+        "twoArgRef": 0,
+        "dynamicJinja": 48,
+        "ambiguousModelRef": 0,
+        "missingModelRef": 0,
+        "missingOrAmbiguousSourceYaml": 0,
+        "total": 48
+      },
+      "outOfScopeDeps": {
+        "externalModelDeps": 0,
+        "externalSourceDeps": 0,
+        "otherDeps": 0
+      },
+      "falsePositives": [],
+      "falseNegatives": [
+        {
+          "from": "models/intermediate/int_stripe__date_spine.sql",
+          "to": "models/stripe__balance_transactions.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stripe__balance_transactions",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__account_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.account",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__balance_transaction_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.balance_transaction",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__card_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.card",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__charge_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.charge",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__coupon_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.coupon",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__credit_note_line_item_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.credit_note_line_item",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__credit_note_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.credit_note",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__customer_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.customer",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__discount_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.discount",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__dispute_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.dispute",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__fee_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.fee",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__invoice_line_item_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.invoice_line_item",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__invoice_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.invoice",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__payment_intent_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.payment_intent",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__payment_method_card_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.payment_method_card",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__payment_method_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.payment_method",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__payout_balance_transaction_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.payout_balance_transaction",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__payout_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.payout",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__price_plan_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.plan",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__product_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.product",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__refund_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.refund",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__subscription_discount_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.subscription_discount",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__subscription_item_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.subscription_item",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__subscription_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.subscription",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/staging/tmp/stg_stripe__transfer_tmp.sql",
+          "to": "models/staging/src_stripe.yml",
+          "depKind": "source",
+          "depNodeId": "source.stripe.stripe.transfer",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/standardized_models/stripe__line_item_enhanced.sql",
+          "to": "models/intermediate/int_stripe__deduped_subscription_item.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.int_stripe__deduped_subscription_item",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/standardized_models/stripe__line_item_enhanced.sql",
+          "to": "models/staging/stg_stripe__payment_method.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__payment_method",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/standardized_models/stripe__line_item_enhanced.sql",
+          "to": "models/staging/stg_stripe__price_plan.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__price_plan",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/standardized_models/stripe__line_item_enhanced.sql",
+          "to": "models/staging/stg_stripe__product.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__product",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/standardized_models/stripe__line_item_enhanced.sql",
+          "to": "models/staging/stg_stripe__subscription.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__subscription",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__balance_transactions.sql",
+          "to": "models/staging/stg_stripe__invoice.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__invoice",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__balance_transactions.sql",
+          "to": "models/staging/stg_stripe__payment_method_card.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__payment_method_card",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__balance_transactions.sql",
+          "to": "models/staging/stg_stripe__payment_method.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__payment_method",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__balance_transactions.sql",
+          "to": "models/staging/stg_stripe__payout_balance_transaction.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__payout_balance_transaction",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__balance_transactions.sql",
+          "to": "models/staging/stg_stripe__payout.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__payout",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__balance_transactions.sql",
+          "to": "models/staging/stg_stripe__subscription.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__subscription",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__balance_transactions.sql",
+          "to": "models/staging/stg_stripe__transfer.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__transfer",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__invoice_details.sql",
+          "to": "models/staging/stg_stripe__price_plan.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__price_plan",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__invoice_details.sql",
+          "to": "models/staging/stg_stripe__subscription.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__subscription",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__invoice_line_item_details.sql",
+          "to": "models/staging/stg_stripe__price_plan.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__price_plan",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__invoice_line_item_details.sql",
+          "to": "models/staging/stg_stripe__subscription.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.stg_stripe__subscription",
+          "cause": "dynamic-jinja-or-control-block"
+        },
+        {
+          "from": "models/stripe__subscription_item_mrr_report.sql",
+          "to": "models/intermediate/int_stripe__subscription_discount.sql",
+          "depKind": "model",
+          "depNodeId": "model.stripe.int_stripe__subscription_discount",
+          "cause": "dynamic-jinja-or-control-block"
+        }
+      ]
+    }
+  ],
+  "selectionCells": [
+    {
+      "id": "jaffle-1",
+      "projectId": "jaffle",
+      "query": "Fix customer lifetime value aggregation logic in orders and customers model",
+      "budget": 4000,
+      "targetModels": [
+        "models/customers.sql",
+        "models/staging/stg_customers.sql",
+        "models/orders.sql"
+      ],
+      "gtRelevantFiles": [
+        "models/customers.sql",
+        "models/orders.sql",
+        "models/staging/stg_customers.sql",
+        "models/staging/stg_orders.sql",
+        "models/staging/stg_payments.sql"
+      ],
+      "offSelected": [
+        "models/customers.sql",
+        "models/orders.sql",
+        "models/schema.yml",
+        "models/staging/schema.yml",
+        "models/staging/stg_customers.sql",
+        "models/staging/stg_orders.sql",
+        "seeds/raw_customers.csv"
+      ],
+      "onSelected": [
+        "models/customers.sql",
+        "models/orders.sql",
+        "models/schema.yml",
+        "models/staging/stg_customers.sql",
+        "models/staging/stg_orders.sql",
+        "models/staging/stg_payments.sql"
+      ],
+      "added": [
+        "models/staging/stg_payments.sql"
+      ],
+      "dropped": [
+        "models/staging/schema.yml",
+        "seeds/raw_customers.csv"
+      ],
+      "addedRelevant": [
+        "models/staging/stg_payments.sql"
+      ],
+      "droppedRelevant": [],
+      "offRelHits": 4,
+      "onRelHits": 5,
+      "gtCount": 5,
+      "offRelRecall": 0.8,
+      "onRelRecall": 1,
+      "deltaRelRecall": 0.2,
+      "verdict": "PASS"
+    },
+    {
+      "id": "jaffle-2",
+      "projectId": "jaffle",
+      "query": "Update payment method breakdown calculation in orders model",
+      "budget": 4000,
+      "targetModels": [
+        "models/orders.sql",
+        "models/staging/stg_orders.sql",
+        "models/staging/stg_payments.sql"
+      ],
+      "gtRelevantFiles": [
+        "models/orders.sql",
+        "models/staging/stg_orders.sql",
+        "models/staging/stg_payments.sql"
+      ],
+      "offSelected": [
+        "models/customers.sql",
+        "models/orders.sql",
+        "models/schema.yml",
+        "models/staging/schema.yml",
+        "models/staging/stg_orders.sql",
+        "models/staging/stg_payments.sql",
+        "seeds/raw_payments.csv"
+      ],
+      "onSelected": [
+        "models/customers.sql",
+        "models/orders.sql",
+        "models/schema.yml",
+        "models/staging/schema.yml",
+        "models/staging/stg_orders.sql",
+        "models/staging/stg_payments.sql",
+        "seeds/raw_payments.csv"
+      ],
+      "added": [],
+      "dropped": [],
+      "addedRelevant": [],
+      "droppedRelevant": [],
+      "offRelHits": 3,
+      "onRelHits": 3,
+      "gtCount": 3,
+      "offRelRecall": 1,
+      "onRelRecall": 1,
+      "deltaRelRecall": 0,
+      "verdict": "NEUTRAL"
+    },
+    {
+      "id": "github-1",
+      "projectId": "github",
+      "query": "Fix pull request review and merge metrics calculation",
+      "budget": 4000,
+      "targetModels": [
+        "models/intermediate/int_github__pull_request_reviewers.sql",
+        "models/staging/stg_github__pull_request_review.sql",
+        "models/staging/tmp/stg_github__pull_request_review_tmp.sql"
+      ],
+      "gtRelevantFiles": [
+        "models/intermediate/int_github__pull_request_reviewers.sql",
+        "models/staging/src_github.yml",
+        "models/staging/stg_github__pull_request_review.sql",
+        "models/staging/stg_github__requested_reviewer_history.sql",
+        "models/staging/stg_github__user.sql",
+        "models/staging/tmp/stg_github__pull_request_review_tmp.sql"
+      ],
+      "offSelected": [
+        ".github/PULL_REQUEST_TEMPLATE/maintainer_pull_request_template.md",
+        ".github/pull_request_template.md",
+        "macros/staging/get_pull_request_columns.sql",
+        "macros/staging/get_pull_request_review_columns.sql",
+        "models/github__daily_metrics.sql",
+        "models/github__pull_requests.sql",
+        "models/intermediate/int_github__pull_request_reviewers.sql",
+        "models/intermediate/int_github__pull_request_times.sql",
+        "models/staging/stg_github__pull_request_review.sql",
+        "models/staging/tmp/stg_github__pull_request_review_tmp.sql",
+        "models/staging/tmp/stg_github__pull_request_tmp.sql"
+      ],
+      "onSelected": [
+        ".github/PULL_REQUEST_TEMPLATE/maintainer_pull_request_template.md",
+        ".github/pull_request_template.md",
+        "macros/staging/get_pull_request_columns.sql",
+        "macros/staging/get_pull_request_review_columns.sql",
+        "models/github__daily_metrics.sql",
+        "models/github__pull_requests.sql",
+        "models/intermediate/int_github__pull_request_reviewers.sql",
+        "models/intermediate/int_github__pull_request_times.sql",
+        "models/staging/stg_github__pull_request_review.sql",
+        "models/staging/tmp/stg_github__pull_request_review_tmp.sql",
+        "models/staging/tmp/stg_github__pull_request_tmp.sql"
+      ],
+      "added": [],
+      "dropped": [],
+      "addedRelevant": [],
+      "droppedRelevant": [],
+      "offRelHits": 3,
+      "onRelHits": 3,
+      "gtCount": 6,
+      "offRelRecall": 0.5,
+      "onRelRecall": 0.5,
+      "deltaRelRecall": 0,
+      "verdict": "NEUTRAL"
+    },
+    {
+      "id": "github-2",
+      "projectId": "github",
+      "query": "Update issue close time and label aggregation logic",
+      "budget": 4000,
+      "targetModels": [
+        "models/github__issue_label_history.sql",
+        "models/intermediate/int_github__issue_label_intervals.sql",
+        "models/intermediate/int_github__issue_label_joined.sql"
+      ],
+      "gtRelevantFiles": [
+        "models/github__issue_label_history.sql",
+        "models/intermediate/int_github__issue_label_intervals.sql",
+        "models/intermediate/int_github__issue_label_joined.sql",
+        "models/staging/stg_github__issue.sql",
+        "models/staging/stg_github__issue_label.sql",
+        "models/staging/stg_github__issue_label_history.sql",
+        "models/staging/stg_github__label.sql",
+        "models/staging/stg_github__repository.sql",
+        "models/staging/stg_github__user.sql"
+      ],
+      "offSelected": [
+        "integration_tests/seeds/github_issue_label_history_data.csv",
+        "macros/staging/get_issue_label_columns.sql",
+        "macros/staging/get_issue_label_history_columns.sql",
+        "models/github__issue_label_history.sql",
+        "models/intermediate/int_github__issue_label_intervals.sql",
+        "models/intermediate/int_github__issue_label_joined.sql",
+        "models/intermediate/int_github__issue_labels.sql",
+        "models/staging/stg_github__issue_label.sql",
+        "models/staging/stg_github__issue_label_history.sql",
+        "models/staging/tmp/stg_github__issue_label_history_tmp.sql",
+        "models/staging/tmp/stg_github__issue_label_tmp.sql"
+      ],
+      "onSelected": [
+        "integration_tests/seeds/github_issue_label_history_data.csv",
+        "macros/staging/get_issue_label_columns.sql",
+        "macros/staging/get_issue_label_history_columns.sql",
+        "models/github__issue_label_history.sql",
+        "models/intermediate/int_github__issue_label_intervals.sql",
+        "models/intermediate/int_github__issue_label_joined.sql",
+        "models/intermediate/int_github__issue_labels.sql",
+        "models/staging/stg_github__issue_label.sql",
+        "models/staging/stg_github__issue_label_history.sql",
+        "models/staging/tmp/stg_github__issue_label_history_tmp.sql",
+        "models/staging/tmp/stg_github__issue_label_tmp.sql"
+      ],
+      "added": [],
+      "dropped": [],
+      "addedRelevant": [],
+      "droppedRelevant": [],
+      "offRelHits": 5,
+      "onRelHits": 5,
+      "gtCount": 9,
+      "offRelRecall": 0.5556,
+      "onRelRecall": 0.5556,
+      "deltaRelRecall": 0,
+      "verdict": "NEUTRAL"
+    },
+    {
+      "id": "stripe-1",
+      "projectId": "stripe",
+      "query": "Fix customer invoice and subscription revenue metrics",
+      "budget": 4000,
+      "targetModels": [
+        "models/intermediate/int_stripe__deduped_subscription_item.sql",
+        "models/intermediate/int_stripe__subscription_discount.sql",
+        "models/staging/stg_stripe__customer.sql"
+      ],
+      "gtRelevantFiles": [
+        "models/intermediate/int_stripe__deduped_subscription_item.sql",
+        "models/intermediate/int_stripe__subscription_discount.sql",
+        "models/staging/stg_stripe__coupon.sql",
+        "models/staging/stg_stripe__customer.sql",
+        "models/staging/stg_stripe__subscription_discount.sql",
+        "models/staging/stg_stripe__subscription_item.sql",
+        "models/staging/tmp/stg_stripe__customer_tmp.sql"
+      ],
+      "offSelected": [
+        "integration_tests/seeds/subscription_discount_data.csv",
+        "integration_tests/seeds/subscription_discount_data_postgres.csv",
+        "models/staging/stg_stripe__subscription_discount.sql",
+        "models/standardized_models/stripe__standardized_models.yml",
+        "models/stripe__invoice_details.sql",
+        "models/stripe__invoice_line_item_details.sql",
+        "models/stripe__subscription_details.sql"
+      ],
+      "onSelected": [
+        "models/staging/stg_stripe__invoice.sql",
+        "models/staging/stg_stripe__subscription_discount.sql",
+        "models/standardized_models/stripe__standardized_models.yml",
+        "models/stripe__invoice_details.sql",
+        "models/stripe__invoice_line_item_details.sql",
+        "models/stripe__subscription_details.sql"
+      ],
+      "added": [
+        "models/staging/stg_stripe__invoice.sql"
+      ],
+      "dropped": [
+        "integration_tests/seeds/subscription_discount_data.csv",
+        "integration_tests/seeds/subscription_discount_data_postgres.csv"
+      ],
+      "addedRelevant": [],
+      "droppedRelevant": [],
+      "offRelHits": 1,
+      "onRelHits": 1,
+      "gtCount": 7,
+      "offRelRecall": 0.1429,
+      "onRelRecall": 0.1429,
+      "deltaRelRecall": 0,
+      "verdict": "NEUTRAL"
+    },
+    {
+      "id": "stripe-2",
+      "projectId": "stripe",
+      "query": "Update payment intent and refund balance transaction rollup",
+      "budget": 4000,
+      "targetModels": [
+        "models/staging/stg_stripe__balance_transaction.sql",
+        "models/staging/stg_stripe__payment_intent.sql",
+        "models/staging/stg_stripe__payout_balance_transaction.sql"
+      ],
+      "gtRelevantFiles": [
+        "models/staging/stg_stripe__balance_transaction.sql",
+        "models/staging/stg_stripe__payment_intent.sql",
+        "models/staging/stg_stripe__payout_balance_transaction.sql",
+        "models/staging/tmp/stg_stripe__balance_transaction_tmp.sql",
+        "models/staging/tmp/stg_stripe__payment_intent_tmp.sql",
+        "models/staging/tmp/stg_stripe__payout_balance_transaction_tmp.sql"
+      ],
+      "offSelected": [
+        "macros/staging/get_payout_balance_transaction_columns.sql",
+        "macros/staging/get_refund_columns.sql",
+        "models/staging/stg_stripe__payment_intent.sql",
+        "models/staging/stg_stripe__refund.sql",
+        "models/staging/tmp/stg_stripe__payment_intent_tmp.sql",
+        "models/stripe__balance_transactions.sql"
+      ],
+      "onSelected": [
+        "macros/staging/get_refund_columns.sql",
+        "models/staging/stg_stripe__refund.sql",
+        "models/stripe__balance_transactions.sql",
+        "models/stripe_financial_reports/stripe__balance_change_from_activity_itemized_3.sql"
+      ],
+      "added": [
+        "models/stripe_financial_reports/stripe__balance_change_from_activity_itemized_3.sql"
+      ],
+      "dropped": [
+        "macros/staging/get_payout_balance_transaction_columns.sql",
+        "models/staging/stg_stripe__payment_intent.sql",
+        "models/staging/tmp/stg_stripe__payment_intent_tmp.sql"
+      ],
+      "addedRelevant": [],
+      "droppedRelevant": [
+        "models/staging/stg_stripe__payment_intent.sql",
+        "models/staging/tmp/stg_stripe__payment_intent_tmp.sql"
+      ],
+      "offRelHits": 2,
+      "onRelHits": 0,
+      "gtCount": 6,
+      "offRelRecall": 0.3333,
+      "onRelRecall": 0,
+      "deltaRelRecall": -0.3333,
+      "verdict": "HARMFUL"
+    }
+  ],
+  "selectionSummary": {
+    "total": 6,
+    "pass": 1,
+    "neutral": 4,
+    "harmful": 1
+  }
+}
