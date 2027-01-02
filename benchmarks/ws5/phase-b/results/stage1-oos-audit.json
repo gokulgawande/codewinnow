@@ -1,0 +1,235 @@
+{
+  "stage": 1,
+  "sampleSize": 24,
+  "tp": 24,
+  "fp": 0,
+  "byLanguage": {
+    "ts-js": { "tp": 8, "fp": 0, "total": 8 },
+    "python": { "tp": 8, "fp": 0, "total": 8 },
+    "java": { "tp": 8, "fp": 0, "total": 8 }
+  },
+  "byEdgeKind": {
+    "ts-relative": { "tp": 8, "fp": 0, "total": 8 },
+    "py-import": { "tp": 8, "fp": 0, "total": 8 },
+    "java-same-package": { "tp": 5, "fp": 0, "total": 5 },
+    "java-import": { "tp": 3, "fp": 0, "total": 3 }
+  },
+  "findings": [
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/cloudflare-kv-http.test.ts",
+      "to": "src/drivers/cloudflare-kv-http.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Line 4: `import cfKvHttpDriver from \"../../src/drivers/cloudflare-kv-http.ts\";` (target file exists)"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/deno-kv.fixture.ts",
+      "to": "src/server.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Line 4: `import { createStorageHandler } from \"../../src/server.ts\";` (target file exists)"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/db0.test.ts",
+      "to": "src/drivers/db0.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Line 3: `import db0Driver from \"../../src/drivers/db0.ts\";` (target file exists)"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "src/drivers/localstorage.ts",
+      "to": "src/drivers/utils/index.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Line 1: `import { createRequiredError, type DriverFactory, normalizeKey } from \"./utils/index.ts\";` (target file exists)"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/localstorage.test.ts",
+      "to": "src/drivers/localstorage.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Line 2: `import driver from \"../../src/drivers/localstorage.ts\";` (target file exists)"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "src/drivers/planetscale.ts",
+      "to": "src/drivers/utils/index.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Lines 1-7: `import { createRequiredError, type DriverFactory, importLib, type LibImport, type DriverDependencies } from \"./utils/index.ts\";` (target file exists)"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/utils.ts",
+      "to": "src/index.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Line 2: `import { type Storage, type Driver, createStorage, restoreSnapshot } from \"../../src/index.ts\";` (target file exists)"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/driver-dependencies.test.ts",
+      "to": "src/_drivers.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "Line 5: `import { builtinDriverDependencies } from \"../src/_drivers.ts\";` (also line 6: `import type { BuiltinDriverName } from \"../src/_drivers.ts\";`; target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/unit/test_utils/test_open_file.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "Line 3: `import click` (target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/test_shell_completion.py",
+      "to": "src/click/shell_completion.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "Line 7: `import click.shell_completion` (also line 12: `from click.shell_completion import ShellComplete`; target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "src/click/shell_completion.py",
+      "to": "src/click/core.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "Lines 9-15: `from .core import Argument` (also Command, Context, Group, Option, Parameter, ParameterSource; target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/unit/test_shell_completion/test_shell_complete.py",
+      "to": "src/click/core.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "Line 3: `from click.core import Command` (also line 4: `from click.core import Group`; target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "src/click/_termui_impl.py",
+      "to": "src/click/_compat.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "Lines 22-28: `from ._compat import _default_text_stdout` (also CYGWIN, get_best_encoding, isatty, strip_ansi, term_len, WIN; target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "examples/colors/colors.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "Line 1: `import click` (target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/unit/test_types/test_FuncParamType.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "Line 3: `import click` (target file exists)"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/typing/typing_path.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import",
+      "evidence": "Line 5: `import click` (target file exists)",
+      "verdict": "TP"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/core/DuringTimeoutTest.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/StartEvaluationEvent.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "Line 163: `public void beforeEvaluation(StartEvaluationEvent<Boolean> startEvaluationEvent)` (both in package org.awaitility.core; unshadowed; test->main; unique class in src)"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationListener.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/TimeoutEvent.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "Line 45: `default void onTimeout(TimeoutEvent timeoutEvent) {}` (both in package org.awaitility.core; unshadowed; main->main; unique class in src)"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/UsingFieldSupplierTest.java",
+      "to": "awaitility/src/test/java/org/awaitility/classes/FakeRepositoryWithAnnotation.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "Line 18: `import org.awaitility.classes.*;`, referenced at Line 60: `FakeRepositoryWithAnnotation repository = new FakeRepositoryWithAnnotation();` (and lines 68, 78, 105, etc.; unshadowed; test->test; unique class in src)"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationHandler.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/StartEvaluationEvent.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "Line 93: `listener.beforeEvaluation(new StartEvaluationEvent<>(\"Starting evaluation\", matcher, elapsedTimeInMS,` (both in package org.awaitility.core; unshadowed; main->main; unique class in src)"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/AwaitilityReturnValuesTest.java",
+      "to": "awaitility/src/test/java/org/awaitility/classes/FakeRepository.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "Line 19: `import org.awaitility.classes.FakeRepository;` (referenced at line 36: `private FakeRepository fakeRepository;`; test->test; unique class in src)"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/CombinedTimeoutFeaturesTest.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/TimeoutEvent.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "Line 22: `import org.awaitility.core.TimeoutEvent;` (referenced at line 52: `List<TimeoutEvent> events = new CopyOnWriteArrayList<>();`; test->main; unique class in src)"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/reflect/WhiteboxImpl.java",
+      "to": "awaitility/src/main/java/org/awaitility/reflect/FieldNameMatcherStrategy.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "Line 60: `return findFieldInHierarchy(object, new FieldNameMatcherStrategy(fieldName));` (both in package org.awaitility.reflect; unshadowed; main->main; unique class in src)"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/core/CallableCondition.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationHandler.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "Line 30: `private final ConditionEvaluationHandler<Object> conditionEvaluationHandler;` (also lines 47, 113, 116; both in package org.awaitility.core; unshadowed; main->main; unique class in src)"
+    }
+  ]
+}

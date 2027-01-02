@@ -1,0 +1,175 @@
+{
+  "stage": 2,
+  "sampleSize": 24,
+  "method": "deterministic sha256 sort, 8 edges/repo outside audited source files",
+  "edges": [
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/jsx/dom/hooks/index.test.tsx",
+      "to": "src/jsx/dom/index.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/helper/testing/index.ts",
+      "to": "src/types.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "adapters/netlify/src/index.ts",
+      "to": "adapters/netlify/src/mod.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "adapters/netlify/src/mod.ts",
+      "to": "adapters/netlify/src/conninfo.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/jsx/context.ts",
+      "to": "src/jsx/constants.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/jsx/dom/components.test.tsx",
+      "to": "src/jsx/hooks/index.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/client/index.ts",
+      "to": "src/client/utils.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "runtime-tests/bun/index.test.tsx",
+      "to": "src/middleware/basic-auth/index.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/responses.py",
+      "to": "starlette/types.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/test_staticfiles.py",
+      "to": "starlette/middleware/base.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/testclient.py",
+      "to": "starlette/_utils.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/middleware/exceptions.py",
+      "to": "starlette/websockets.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/staticfiles.py",
+      "to": "starlette/responses.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/middleware/test_wsgi.py",
+      "to": "tests/types.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/test_exceptions.py",
+      "to": "starlette/exceptions.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/test_testclient.py",
+      "to": "starlette/requests.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/PythonExtension.java",
+      "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessExtension.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-maven/src/main/java/com/diffplug/spotless/maven/AbstractSpotlessMojo.java",
+      "to": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/UpToDateChecking.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-maven/src/main/java/com/diffplug/spotless/maven/MavenProvisioner.java",
+      "to": "lib/src/main/java/com/diffplug/spotless/Provisioner.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessPlugin.java",
+      "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/GradleCompat.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessExtension.java",
+      "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/Antlr4Extension.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "lib/src/main/java/com/diffplug/spotless/scala/ScalaFmtStep.java",
+      "to": "lib/src/main/java/com/diffplug/spotless/FileSignature.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "lib/src/main/java/com/diffplug/spotless/npm/PrettierFormatterStep.java",
+      "to": "lib/src/main/java/com/diffplug/spotless/Provisioner.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/test/java/com/diffplug/gradle/spotless/PaddedCellTaskTest.java",
+      "to": "testlib/src/main/java/com/diffplug/spotless/TestProvisioner.java",
+      "edgeKind": "java-import"
+    }
+  ]
+}

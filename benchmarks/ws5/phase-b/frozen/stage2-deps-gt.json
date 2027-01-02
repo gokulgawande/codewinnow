@@ -1,0 +1,777 @@
+{
+  "schemaVersion": "1.0",
+  "stage": 2,
+  "frozenBeforeCodeWinnowRun": true,
+  "files": [
+    {
+      "repo": "hono",
+      "language": "typescript",
+      "sourceFile": "src/hono-base.ts",
+      "expectedEdges": [
+        {
+          "to": "src/compose.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L7: import { compose, toError } from './compose'"
+        },
+        {
+          "to": "src/context.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L8: import { Context } from './context'; L9: import type { ExecutionContext } from './context'"
+        },
+        {
+          "to": "src/router.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L10: import type { Router } from './router'; L11: import { METHODS, METHOD_NAME_ALL, METHOD_NAME_ALL_LOWERCASE } from './router'"
+        },
+        {
+          "to": "src/types.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L12-27: import type { Env, ErrorHandler, ..., Schema } from './types'"
+        },
+        {
+          "to": "src/utils/constants.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L28: import { COMPOSED_HANDLER, HANDLER_PARTS } from './utils/constants'"
+        },
+        {
+          "to": "src/utils/url.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L29: import { getPath, getPathNoStrict, mergePath } from './utils/url'"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "RegExpRouter",
+          "reason": "L54: JSDoc example comment only, not an import"
+        }
+      ]
+    },
+    {
+      "repo": "hono",
+      "language": "typescript",
+      "sourceFile": "src/context.ts",
+      "expectedEdges": [
+        {
+          "to": "src/request.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L1: import { HonoRequest } from './request'"
+        },
+        {
+          "to": "src/router.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L2: import type { Result } from './router'"
+        },
+        {
+          "to": "src/types.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L3-12: import type { Env, ErrorHandler, ..., TypedResponse } from './types'"
+        },
+        {
+          "to": "src/utils/headers.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L13: import type { ResponseHeader } from './utils/headers'"
+        },
+        {
+          "to": "src/utils/html.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L14: import { HtmlEscapedCallbackPhase, resolveCallback } from './utils/html'"
+        },
+        {
+          "to": "src/utils/http-status.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L15: import type { ContentfulStatusCode, RedirectStatusCode, StatusCode } from './utils/http-status'"
+        },
+        {
+          "to": "src/utils/mime.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L16: import type { BaseMime } from './utils/mime'"
+        },
+        {
+          "to": "src/utils/types.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L17: import type { InvalidJSONValue, IsAny, JSONParsed, JSONValue } from './utils/types'"
+        }
+      ],
+      "excludedOrOutOfScope": []
+    },
+    {
+      "repo": "hono",
+      "language": "typescript",
+      "sourceFile": "adapters/aws-lambda/src/handler.ts",
+      "expectedEdges": [
+        {
+          "to": "adapters/aws-lambda/src/types.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L5-12: import type { ALBRequestContext, ApiGatewayRequestContext, ApiGatewayRequestContextV2, Handler, LambdaContext, LatticeRequestContextV2 } from './types'"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "node:stream/promises",
+          "reason": "L1: Node.js built-in module"
+        },
+        {
+          "ref": "hono",
+          "reason": "L2: non-relative bare package specifier (workspace/npm import, excluded under ts-relative)"
+        },
+        {
+          "ref": "hono/types",
+          "reason": "L3: non-relative bare package specifier (workspace/npm import, excluded under ts-relative)"
+        },
+        {
+          "ref": "hono/utils/encode",
+          "reason": "L4: non-relative bare package specifier (workspace/npm import, excluded under ts-relative)"
+        },
+        {
+          "ref": "import { Hono } from 'hono'",
+          "reason": "L223: JSDoc example comment"
+        },
+        {
+          "ref": "import { handle } from './index'",
+          "reason": "L224: JSDoc example comment"
+        },
+        {
+          "ref": "import { handle, defaultIsContentTypeBinary } from './index'",
+          "reason": "L237: JSDoc example comment"
+        }
+      ]
+    },
+    {
+      "repo": "hono",
+      "language": "typescript",
+      "sourceFile": "adapters/bun/src/websocket.test.ts",
+      "expectedEdges": [
+        {
+          "to": "adapters/bun/src/websocket.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L3: import type { BunWebSocketData, BunServerWebSocket } from './websocket'; L4: import { createWSContext, websocket, upgradeWebSocket, createBunWebSocket } from './websocket'"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "bun:test",
+          "reason": "L1: Bun runtime built-in module"
+        },
+        {
+          "ref": "hono",
+          "reason": "L2: non-relative bare package specifier (workspace/npm import, excluded under ts-relative)"
+        }
+      ]
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "sourceFile": "starlette/applications.py",
+      "expectedEdges": [
+        {
+          "to": "starlette/datastructures.py",
+          "edgeKind": "py-import",
+          "evidence": "L6: from starlette.datastructures import State, URLPath"
+        },
+        {
+          "to": "starlette/middleware/__init__.py",
+          "edgeKind": "py-import",
+          "evidence": "L7: from starlette.middleware import Middleware, _MiddlewareFactory"
+        },
+        {
+          "to": "starlette/middleware/body_limit.py",
+          "edgeKind": "py-import",
+          "evidence": "L8: from starlette.middleware.body_limit import RequestBodyLimitMiddleware"
+        },
+        {
+          "to": "starlette/middleware/errors.py",
+          "edgeKind": "py-import",
+          "evidence": "L9: from starlette.middleware.errors import ServerErrorMiddleware"
+        },
+        {
+          "to": "starlette/middleware/exceptions.py",
+          "edgeKind": "py-import",
+          "evidence": "L10: from starlette.middleware.exceptions import ExceptionMiddleware"
+        },
+        {
+          "to": "starlette/requests.py",
+          "edgeKind": "py-import",
+          "evidence": "L11: from starlette.requests import Request"
+        },
+        {
+          "to": "starlette/responses.py",
+          "edgeKind": "py-import",
+          "evidence": "L12: from starlette.responses import Response"
+        },
+        {
+          "to": "starlette/routing.py",
+          "edgeKind": "py-import",
+          "evidence": "L13: from starlette.routing import BaseRoute, Router"
+        },
+        {
+          "to": "starlette/types.py",
+          "edgeKind": "py-import",
+          "evidence": "L14: from starlette.types import ASGIApp, ExceptionHandler, Lifespan, Receive, Scope, Send"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "L1: __future__ import excluded"
+        },
+        {
+          "ref": "collections.abc",
+          "reason": "L3: Python standard library"
+        },
+        {
+          "ref": "typing",
+          "reason": "L4: Python standard library"
+        }
+      ]
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "sourceFile": "starlette/routing.py",
+      "expectedEdges": [
+        {
+          "to": "starlette/_exception_handler.py",
+          "edgeKind": "py-import",
+          "evidence": "L16: from starlette._exception_handler import wrap_app_handling_exceptions"
+        },
+        {
+          "to": "starlette/_utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L17: from starlette._utils import get_route_path, is_async_callable, parse_host_header"
+        },
+        {
+          "to": "starlette/concurrency.py",
+          "edgeKind": "py-import",
+          "evidence": "L18: from starlette.concurrency import run_in_threadpool"
+        },
+        {
+          "to": "starlette/convertors.py",
+          "edgeKind": "py-import",
+          "evidence": "L19: from starlette.convertors import CONVERTOR_TYPES, Convertor"
+        },
+        {
+          "to": "starlette/datastructures.py",
+          "edgeKind": "py-import",
+          "evidence": "L20: from starlette.datastructures import URL, Headers, URLPath"
+        },
+        {
+          "to": "starlette/exceptions.py",
+          "edgeKind": "py-import",
+          "evidence": "L21: from starlette.exceptions import HTTPException, StarletteDeprecationWarning"
+        },
+        {
+          "to": "starlette/middleware/__init__.py",
+          "edgeKind": "py-import",
+          "evidence": "L22: from starlette.middleware import Middleware"
+        },
+        {
+          "to": "starlette/middleware/body_limit.py",
+          "edgeKind": "py-import",
+          "evidence": "L23: from starlette.middleware.body_limit import RequestBodyLimitMiddleware"
+        },
+        {
+          "to": "starlette/requests.py",
+          "edgeKind": "py-import",
+          "evidence": "L24: from starlette.requests import Request"
+        },
+        {
+          "to": "starlette/responses.py",
+          "edgeKind": "py-import",
+          "evidence": "L25: from starlette.responses import PlainTextResponse, RedirectResponse, Response"
+        },
+        {
+          "to": "starlette/types.py",
+          "edgeKind": "py-import",
+          "evidence": "L26: from starlette.types import ASGIApp, Lifespan, Receive, Scope, Send"
+        },
+        {
+          "to": "starlette/websockets.py",
+          "edgeKind": "py-import",
+          "evidence": "L27: from starlette.websockets import WebSocket, WebSocketClose"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "L1: __future__ import excluded"
+        },
+        {
+          "ref": "contextlib",
+          "reason": "L3, L11: Python standard library"
+        },
+        {
+          "ref": "functools",
+          "reason": "L4: Python standard library"
+        },
+        {
+          "ref": "inspect",
+          "reason": "L5: Python standard library"
+        },
+        {
+          "ref": "re",
+          "reason": "L6, L13: Python standard library"
+        },
+        {
+          "ref": "traceback",
+          "reason": "L7: Python standard library"
+        },
+        {
+          "ref": "types",
+          "reason": "L8: Python standard library"
+        },
+        {
+          "ref": "warnings",
+          "reason": "L9: Python standard library"
+        },
+        {
+          "ref": "collections.abc",
+          "reason": "L10: Python standard library"
+        },
+        {
+          "ref": "enum",
+          "reason": "L12: Python standard library"
+        },
+        {
+          "ref": "typing",
+          "reason": "L14: Python standard library"
+        }
+      ]
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "sourceFile": "starlette/middleware/base.py",
+      "expectedEdges": [
+        {
+          "to": "starlette/_utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L9: from starlette._utils import create_collapsing_task_group"
+        },
+        {
+          "to": "starlette/requests.py",
+          "edgeKind": "py-import",
+          "evidence": "L10: from starlette.requests import ClientDisconnect, Request"
+        },
+        {
+          "to": "starlette/responses.py",
+          "edgeKind": "py-import",
+          "evidence": "L11: from starlette.responses import Response"
+        },
+        {
+          "to": "starlette/types.py",
+          "edgeKind": "py-import",
+          "evidence": "L12: from starlette.types import ASGIApp, Message, Receive, Scope, Send"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "L1: __future__ import excluded"
+        },
+        {
+          "ref": "collections.abc",
+          "reason": "L3: Python standard library"
+        },
+        {
+          "ref": "contextlib",
+          "reason": "L4: Python standard library"
+        },
+        {
+          "ref": "typing",
+          "reason": "L5: Python standard library"
+        },
+        {
+          "ref": "anyio",
+          "reason": "L7: third-party package"
+        }
+      ]
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "sourceFile": "tests/test_applications.py",
+      "expectedEdges": [
+        {
+          "to": "starlette/__init__.py",
+          "edgeKind": "py-import",
+          "evidence": "L12: from starlette import status (pkg/__init__.py for 'from pkg import sub')"
+        },
+        {
+          "to": "starlette/status.py",
+          "edgeKind": "py-import",
+          "evidence": "L12: from starlette import status (pkg/sub.py present)"
+        },
+        {
+          "to": "starlette/applications.py",
+          "edgeKind": "py-import",
+          "evidence": "L13: from starlette.applications import Starlette"
+        },
+        {
+          "to": "starlette/endpoints.py",
+          "edgeKind": "py-import",
+          "evidence": "L14: from starlette.endpoints import HTTPEndpoint"
+        },
+        {
+          "to": "starlette/exceptions.py",
+          "edgeKind": "py-import",
+          "evidence": "L15: from starlette.exceptions import HTTPException, WebSocketException"
+        },
+        {
+          "to": "starlette/middleware/__init__.py",
+          "edgeKind": "py-import",
+          "evidence": "L16: from starlette.middleware import Middleware"
+        },
+        {
+          "to": "starlette/middleware/trustedhost.py",
+          "edgeKind": "py-import",
+          "evidence": "L17: from starlette.middleware.trustedhost import TrustedHostMiddleware"
+        },
+        {
+          "to": "starlette/requests.py",
+          "edgeKind": "py-import",
+          "evidence": "L18: from starlette.requests import Request"
+        },
+        {
+          "to": "starlette/responses.py",
+          "edgeKind": "py-import",
+          "evidence": "L19: from starlette.responses import JSONResponse, PlainTextResponse"
+        },
+        {
+          "to": "starlette/routing.py",
+          "edgeKind": "py-import",
+          "evidence": "L20: from starlette.routing import Host, Mount, Route, Router, WebSocketRoute"
+        },
+        {
+          "to": "starlette/staticfiles.py",
+          "edgeKind": "py-import",
+          "evidence": "L21: from starlette.staticfiles import StaticFiles"
+        },
+        {
+          "to": "starlette/testclient.py",
+          "edgeKind": "py-import",
+          "evidence": "L22: from starlette.testclient import TestClient, WebSocketDenialResponse"
+        },
+        {
+          "to": "starlette/types.py",
+          "edgeKind": "py-import",
+          "evidence": "L23: from starlette.types import ASGIApp, Receive, Scope, Send"
+        },
+        {
+          "to": "starlette/websockets.py",
+          "edgeKind": "py-import",
+          "evidence": "L24: from starlette.websockets import WebSocket"
+        },
+        {
+          "to": "tests/types.py",
+          "edgeKind": "py-import",
+          "evidence": "L25: from tests.types import TestClientFactory"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "L1: __future__ import excluded"
+        },
+        {
+          "ref": "os",
+          "reason": "L3: Python standard library"
+        },
+        {
+          "ref": "collections.abc",
+          "reason": "L4: Python standard library"
+        },
+        {
+          "ref": "contextlib",
+          "reason": "L5: Python standard library"
+        },
+        {
+          "ref": "pathlib",
+          "reason": "L6: Python standard library"
+        },
+        {
+          "ref": "typing",
+          "reason": "L7: Python standard library"
+        },
+        {
+          "ref": "anyio.from_thread",
+          "reason": "L9: third-party package"
+        },
+        {
+          "ref": "pytest",
+          "reason": "L10: third-party package"
+        },
+        {
+          "ref": "starlette.exceptions.StarletteDeprecationWarning / starlette.routing",
+          "reason": "L416-417: string literals inside pytest.mark.filterwarnings"
+        }
+      ]
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "sourceFile": "lib/src/main/java/com/diffplug/spotless/Formatter.java",
+      "expectedEdges": [
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/LibPreconditions.java",
+          "edgeKind": "java-import",
+          "evidence": "L18: import static com.diffplug.spotless.LibPreconditions.requireElementsNonNull;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/LineEnding.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L42: private LineEnding.Policy lineEndingsPolicy; L123: LineEnding.UNIX.str(); L180: LineEnding.toUnix(formatted)"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/FormatterStep.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L44: private List<FormatterStep> steps; L169: FormatterStep step = steps.get(i);"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/ValuePerStep.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L136: ValuePerStep<Throwable> exceptionPerStep = new ValuePerStep<>(this);"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/LintState.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L145, L177, L182: LintState.formatStepCausedNoChange()"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/ThrowingEx.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L147: ThrowingEx.asRuntimeRethrowError(exception); L230: ThrowingEx.asRuntime(e);"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "java.io.*, java.nio.charset.Charset, java.util.*",
+          "reason": "L20-30: JDK standard library imports"
+        },
+        {
+          "ref": "org.slf4j.Logger, org.slf4j.LoggerFactory",
+          "reason": "L32-33: external dependency imports"
+        },
+        {
+          "ref": "Formatter.Builder / Builder",
+          "reason": "L85-115: own nested type"
+        },
+        {
+          "ref": "StepHarnessWithFile",
+          "reason": "L244: string literal in exception message"
+        }
+      ]
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "sourceFile": "lib/src/main/java/com/diffplug/spotless/DirtyState.java",
+      "expectedEdges": [
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/Formatter.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L71, L75, L79, L86: Formatter formatter; L82: Formatter.legacyErrorBehavior(...)"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/ValuePerStep.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L80: var valuePerStep = new ValuePerStep<Throwable>(formatter); L86: ValuePerStep<Throwable> exceptionPerStep"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/EncodingErrorMsg.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L88: EncodingErrorMsg.msg(raw, rawBytes, formatter.getEncoding())"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/LineEnding.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L93: LineEnding.toUnix(raw)"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/PaddedCell.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L113: PaddedCell cell = PaddedCell.check(formatter, file, rawUnix, exceptionPerStep);"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "java.io.*, java.nio.file.Files, java.util.Arrays",
+          "reason": "L18-22: JDK standard library imports"
+        },
+        {
+          "ref": "javax.annotation.Nullable",
+          "reason": "L24: external dependency import"
+        }
+      ]
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "sourceFile": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/JavaExtension.java",
+      "expectedEdges": [
+        {
+          "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/PluginGradlePreconditions.java",
+          "edgeKind": "java-import",
+          "evidence": "L18: import static com.diffplug.gradle.spotless.PluginGradlePreconditions.requireElementsNonNull;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/FormatterStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L38: import com.diffplug.spotless.FormatterStep;"
+        },
+        {
+          "to": "lib-extra/src/main/java/com/diffplug/spotless/extra/java/EclipseJdtFormatterStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L39: import com.diffplug.spotless.extra.java.EclipseJdtFormatterStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/generic/LicenseHeaderStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L40: import com.diffplug.spotless.generic.LicenseHeaderStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/CleanthatJavaStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L41: import com.diffplug.spotless.java.CleanthatJavaStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/ExpandWildcardImportsStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L42: import com.diffplug.spotless.java.ExpandWildcardImportsStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/ForbidModuleImportsStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L43: import com.diffplug.spotless.java.ForbidModuleImportsStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/ForbidWildcardImportsStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L44: import com.diffplug.spotless.java.ForbidWildcardImportsStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/FormatAnnotationsStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L45: import com.diffplug.spotless.java.FormatAnnotationsStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/GoogleJavaFormatStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L46: import com.diffplug.spotless.java.GoogleJavaFormatStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/ImportOrderStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L47: import com.diffplug.spotless.java.ImportOrderStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/PalantirJavaFormatStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L48: import com.diffplug.spotless.java.PalantirJavaFormatStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/PrinceOfSpaceStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L49: import com.diffplug.spotless.java.PrinceOfSpaceStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/RemoveUnusedImportsStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L50: import com.diffplug.spotless.java.RemoveUnusedImportsStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/ReplaceStaticImportsStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L51: import com.diffplug.spotless.java.ReplaceStaticImportsStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/ShortenFullyQualifiedTypesStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L52: import com.diffplug.spotless.java.ShortenFullyQualifiedTypesStep;"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/java/TableTestFormatterStep.java",
+          "edgeKind": "java-import",
+          "evidence": "L53: import com.diffplug.spotless.java.TableTestFormatterStep;"
+        },
+        {
+          "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/FormatExtension.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L55: public class JavaExtension extends FormatExtension"
+        },
+        {
+          "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/HasBuiltinDelimiterForLicense.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L55: implements HasBuiltinDelimiterForLicense, JvmLang"
+        },
+        {
+          "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/JvmLang.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L55: implements HasBuiltinDelimiterForLicense, JvmLang"
+        },
+        {
+          "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessExtension.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L59: public JavaExtension(SpotlessExtension spotless)"
+        },
+        {
+          "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessTask.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L694: protected void setupTask(SpotlessTask task)"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "java.util.stream.Collectors.toCollection, java.io.File, java.util.*",
+          "reason": "L19, L21-30: JDK standard library imports"
+        },
+        {
+          "ref": "javax.inject.Inject",
+          "reason": "L32: external dependency import"
+        },
+        {
+          "ref": "org.gradle.api.Project, org.gradle.api.tasks.SourceSet, org.gradle.api.tasks.SourceSetContainer",
+          "reason": "L34-36: external Gradle API imports"
+        },
+        {
+          "ref": "LicenseHeaderConfig",
+          "reason": "L66, L71: inherited nested class declared inside FormatExtension.java (already linked via extends FormatExtension), not a top-level sibling type"
+        },
+        {
+          "ref": "ImportOrderConfig, GoogleJavaFormatConfig, PalantirJavaFormatConfig, PrinceOfSpaceConfig, EclipseConfig, FormatAnnotationsConfig, CleanthatJavaConfig, TableTestFormatterConfig",
+          "reason": "own nested member classes"
+        },
+        {
+          "ref": "org.assertj.core.api.Assertions.*, java.util.concurrent.TimeUnit.SECONDS, Assertions.assertTrue, com.github.javaparser:javaparser-symbol-solver-core, eu.solven.cleanthat.engine.java.refactorer.meta.IMutator",
+          "reason": "L188-191, L608, L633: Javadoc/comment references only"
+        }
+      ]
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "sourceFile": "lib/src/test/java/com/diffplug/spotless/JarStateTest.java",
+      "expectedEdges": [
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/Provisioner.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L45: Provisioner provisioner = ... (same Gradle module 'lib', same package com.diffplug.spotless)"
+        },
+        {
+          "to": "lib/src/main/java/com/diffplug/spotless/JarState.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L57: JarState.setForcedClassLoader(null); L62-63: JarState.from(...) (same Gradle module 'lib', same package com.diffplug.spotless)"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "java.io.*, java.net.*, java.nio.file.*, java.util.stream.Collectors",
+          "reason": "L18-28: JDK standard library imports"
+        },
+        {
+          "ref": "org.assertj.core.api.SoftAssertions, org.junit.jupiter.api.*",
+          "reason": "L30-34: external test library imports"
+        }
+      ]
+    }
+  ]
+}

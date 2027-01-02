@@ -1,0 +1,61 @@
+{
+  "frozenAtUtc": "2027-01-02T07:20:39.388895+00:00",
+  "codewinnowFrozenMainSha": "4c2deea71320c76a79b34d33e4502bd6900a8056",
+  "algorithmVersion": "1.4.0",
+  "schemaVersion": "1.2.0",
+  "zeroCodeWinnowRunsExecutedPriorToFreeze": true,
+  "stats": {
+    "stage1-deps-gt.json": {
+      "files": 12,
+      "edges": 105,
+      "edgesByLang": {
+        "typescript": 13,
+        "python": 24,
+        "java": 68
+      }
+    },
+    "stage2-deps-gt.json": {
+      "files": 12,
+      "edges": 91,
+      "edgesByLang": {
+        "typescript": 16,
+        "python": 40,
+        "java": 35
+      }
+    },
+    "stage1-tasks-gt.json": {
+      "tasks": 12,
+      "core": 46,
+      "relevant": 80,
+      "distractors": 48
+    },
+    "stage2-tasks-gt.json": {
+      "tasks": 12,
+      "core": 41,
+      "relevant": 70,
+      "distractors": 36
+    }
+  },
+  "files": {
+    "repos-manifest.json": {
+      "sha256": "cc8125ed71d2120ea2f779c9a2ed01982d8003ef0c28047c534545119f4b65a2",
+      "bytes": 3120
+    },
+    "stage1-deps-gt.json": {
+      "sha256": "5125d9321a7808c55c5fb7c64c3878d0d20212a2a4d16c0d060315a0695a4311",
+      "bytes": 32508
+    },
+    "stage1-tasks-gt.json": {
+      "sha256": "9f8a7140b6ef9e335d6f8917344554a307f4815790973c499478ed02869fbe63",
+      "bytes": 40951
+    },
+    "stage2-deps-gt.json": {
+      "sha256": "9b08378572867471fb493bbaf44b393b91842ffd95413f038f231d38de5c0577",
+      "bytes": 28474
+    },
+    "stage2-tasks-gt.json": {
+      "sha256": "f4b2696888f4c7510df5d74c2419ece351caf513f9f920cb2583b02e4530e7e1",
+      "bytes": 34622
+    }
+  }
+}
