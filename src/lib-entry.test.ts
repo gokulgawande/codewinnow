@@ -5,7 +5,7 @@ import * as path from 'path';
 import { execSync, spawnSync } from 'child_process';
 import { pathToFileURL } from 'url';
 
-describe('Library / CLI Entry Split (WS6 P-H2)', () => {
+describe('Library / CLI Entry Split (DEF-LIB-IMPORT)', () => {
   const projectRoot = path.resolve(__dirname, '..');
   const libPath = path.resolve(projectRoot, 'dist/index.mjs');
   const libTypesPath = path.resolve(projectRoot, 'dist/index.d.mts');
@@ -40,8 +40,11 @@ describe('Library / CLI Entry Split (WS6 P-H2)', () => {
       '.': {
         types: './dist/index.d.mts',
         import: './dist/index.mjs',
+        default: './dist/index.mjs',
       },
+      './package.json': './package.json',
     });
+    expect(pkg.sideEffects).toBeUndefined();
     expect(pkg.bin).toEqual({
       codewinnow: './dist/cli.mjs',
     });
@@ -66,32 +69,47 @@ describe('Library / CLI Entry Split (WS6 P-H2)', () => {
     ['--version'],
     ['-V'],
     ['--format', 'invalid', '--unknown'],
-  ])('imports library entry with hostile argv (%j) without parsing, exiting, or printing', (...hostileArgs) => {
-    const script = `
-      import(${JSON.stringify(pathToFileURL(libPath).href)}).then((mod) => {
-        const expected = [
-          'selectTaskFiles',
-          'ALGORITHM_VERSION',
-          'MANIFEST_SCHEMA_VERSION',
-          'TOOL_VERSION',
-          'buildManifest',
-          'processFull',
-          'processDryRun',
-          'getFiles',
-        ];
-        const missing = expected.filter((k) => !(k in mod));
-        process.stdout.write(JSON.stringify({ ok: missing.length === 0, missing }));
+    ['--model', 'bogus'],
+    ['-o', 'out.md'],
+    ['--task', 'x'],
+    ['/nonexistent/path'],
+  ])('imports library entry with hostile argv (%j) without parsing, exiting, printing, or creating files', (...hostileArgs) => {
+    const argvCwd = fs.mkdtempSync(path.join(tempDir, 'argv-cwd-'));
+    try {
+      const script = `
+        const argvBefore = JSON.stringify(process.argv);
+        import(${JSON.stringify(pathToFileURL(libPath).href)}).then((mod) => {
+          const expected = [
+            'selectTaskFiles',
+            'ALGORITHM_VERSION',
+            'MANIFEST_SCHEMA_VERSION',
+            'TOOL_VERSION',
+            'buildManifest',
+            'processFull',
+            'processDryRun',
+            'getFiles',
+          ];
+          const missing = expected.filter((k) => !(k in mod));
+          process.stdout.write(JSON.stringify({
+            ok: missing.length === 0,
+            missing,
+            argvUnchanged: JSON.stringify(process.argv) === argvBefore,
+          }));
+        });
+      `;
+
+      const result = spawnSync(process.execPath, ['-e', script, '--', ...hostileArgs], {
+        cwd: argvCwd,
+        encoding: 'utf-8',
       });
-    `;
 
-    const result = spawnSync(process.execPath, ['-e', script, '--', ...hostileArgs], {
-      cwd: tempDir,
-      encoding: 'utf-8',
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.stderr).toBe('');
-    expect(JSON.parse(result.stdout)).toEqual({ ok: true, missing: [] });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toEqual({ ok: true, missing: [], argvUnchanged: true });
+      expect(fs.readdirSync(argvCwd)).toEqual([]);
+    } finally {
+      fs.rmSync(argvCwd, { recursive: true, force: true });
+    }
   });
 
   it('imports CLI entry directly with hostile argv without running program.parse()', () => {

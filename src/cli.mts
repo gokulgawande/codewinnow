@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { program } from 'commander';
+import { Command } from 'commander';
 import * as path from 'path';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -14,7 +14,7 @@ import { copyToClipboard } from './clipboard.js';
 import { buildManifest, TOOL_VERSION } from './manifest.js';
 import { selectTaskFiles } from './selector.js';
 
-function configureProgram(): void {
+function configureProgram(program: Command): void {
   program
     .name('codewinnow')
     .description('Deterministic, token-aware context selection and codebase packing CLI for AI coding agents')
@@ -457,9 +457,10 @@ function isDirectExecution(): boolean {
   }
 }
 
-function runCli(): void {
-  configureProgram();
-  program.parse();
+function runCli(argv: string[] = process.argv): void {
+  const program = new Command();
+  configureProgram(program);
+  program.parse(argv);
   const options = program.opts() as CliOptions;
   const targetPath = program.args[0] || '.';
   const absolutePath = path.resolve(targetPath);
