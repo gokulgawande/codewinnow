@@ -860,10 +860,17 @@ describe('Java Resolver — PR #5 Review Regressions', () => {
     const files: ValidatedFile[] = [
       makeJavaFile('mod-a/build.gradle.kts', ''),
       makeJavaFile('mod-b/build.gradle.kts', ''),
-      ...cases.map(c => makeJavaFile(c.path, 'package com.acme; public class Helper {}')),
+      ...cases.map(c => {
+        const className = path.posix.basename(c.path, '.java');
+        return makeJavaFile(c.path, `package com.acme; public class ${className} {}`);
+      }),
       makeJavaFile(
         'mod-b/src/main/java/q/App.java',
         'package q; import com.acme.Fixture; public class App {}'
+      ),
+      makeJavaFile(
+        'mod-b/src/test/java/q/AppTest.java',
+        'package q; import com.acme.Fixture; public class AppTest {}'
       ),
     ];
 
@@ -879,19 +886,38 @@ describe('Java Resolver — PR #5 Review Regressions', () => {
     }
 
     const graph = buildLocalDependencyGraph(files);
-    // Cross-module main must NOT see mod-a/src/test-fixtures/java
+    // Cross-module main must NOT see mod-a/src/test-fixtures/java (even though class Fixture exists)
     expect(graph.imports.get('mod-b/src/main/java/q/App.java')?.size).toBe(0);
+    // Positive control: cross-module test consumer CAN resolve mod-a/src/test-fixtures/java/com/acme/Fixture.java
+    expect(Array.from(graph.imports.get('mod-b/src/test/java/q/AppTest.java')!)).toEqual([
+      'mod-a/src/test-fixtures/java/com/acme/Fixture.java',
+    ]);
   });
 
-  it('M1 & M2: restores legacy test directory/dot rules for .java, handles .JAVA, and exports diagnostics API from selector entry', () => {
+  it('M1 & M2: restores legacy test directory/dot rules for .java, avoids prod test-segment FP, handles .JAVA in sharesModuleStem, and exports diagnostics API', () => {
     expect(isTestFile('tests/Foo.java')).toBe(true);
     expect(isTestFile('test/Foo.java')).toBe(true);
     expect(isTestFile('__tests__/Foo.java')).toBe(true);
     expect(isTestFile('src/main/java/com/acme/Foo.test.java')).toBe(true);
+    expect(isTestFile('src/main/java/com/acme/test/Foo.java')).toBe(false);
+    expect(isTestFile('src/main/java/com/acme/tests/Foo.java')).toBe(false);
+    expect(isTestFile('test/src/main/java/com/acme/Foo.java')).toBe(false);
     expect(isJavaTestFile('src/main/java/com/acme/FooTest.JAVA')).toBe(true);
     expect(isTestFile('src/main/java/com/acme/FooTest.JAVA')).toBe(true);
     expect(isTestFile('src/main/java/com/acme/Contest.java')).toBe(false);
     expect(resolveJavaGraphWithDiagnosticsFromEntry).toBe(resolveJavaGraphWithDiagnostics);
+
+    // sharesModuleStem honors uppercase .JAVA extension
+    const upperRes = selectTaskFiles(
+      [
+        makeJavaFile('src/main/java/com/acme/PaymentEngine.java', 'package com.acme;\npublic class PaymentEngine { void settle() {} }\n'),
+        makeJavaFile('src/test/java/com/acme/PaymentEngineTest.JAVA', 'package com.acme;\npublic class PaymentEngineTest { void run() { new PaymentEngine().settle(); } }\n'),
+      ],
+      'Fix PaymentEngine settle logic and add regression tests'
+    );
+    expect(
+      upperRes.metadata.decisions.find(d => d.path === 'src/test/java/com/acme/PaymentEngineTest.JAVA')?.relationshipKind
+    ).toBe('direct-regression-test');
   });
 
   it('M3: allows user negation patterns to re-include files inside default-ignored target/**', async () => {

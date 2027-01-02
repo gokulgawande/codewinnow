@@ -434,7 +434,7 @@ function sharesModuleStem(testPath: string, prodPath: string): boolean {
       .replace(/\.(?:test|spec)$/i, '')
       .replace(/^test_/i, '')
       .replace(/_test$/i, '');
-    if (base.endsWith('.java') && isJavaTestFile(filePath)) {
+    if (base.toLowerCase().endsWith('.java') && isJavaTestFile(filePath)) {
       stripped = stripped
         .replace(/(?:IntegrationTests?|Tests?|TestCase|ITCase|IT)$/, '')
         .replace(/^Test(?=[A-Z])/, '');
@@ -484,7 +484,20 @@ export function isTestFile(relativePath: string): boolean {
     /(?:^|\/)tests?\//.test(normalized) ||
     /(?:^|\/)__tests__\//.test(normalized);
   if (normalized.endsWith('.java')) {
-    return isJavaTestFile(relativePath) || matchesGenericTestConvention;
+    if (isJavaTestFile(relativePath)) {
+      return true;
+    }
+    // Inside conventional src/<sourceSet>/java/ roots, trust isJavaTestFile for directory
+    // classification so production packages/modules named `test` or `tests` under
+    // src/main/java/ are not misclassified as tests.
+    if (/(?:^|\/)src\/[^/]+\/java\//.test(normalized)) {
+      return (
+        normalized.includes('.test.') ||
+        normalized.includes('.spec.') ||
+        /(?:^|\/)__tests__\//.test(normalized)
+      );
+    }
+    return matchesGenericTestConvention;
   }
   return (
     matchesGenericTestConvention ||
