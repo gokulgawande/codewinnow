@@ -305,7 +305,7 @@ CodeWinnow is not the only tool with token counting, budgets, JSON output, or se
 
 CodeWinnow applies three layers of defensive local controls:
 
-1. **Mandatory sensitive-path exclusions (always active, even with `--no-gitignore`):**
+1. **Mandatory sensitive-path exclusions (always active, even with `--no-gitignore`, checked on both path name and `realpath` target):**
    * `.env`, `.env.*`, `*.env`
    * `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.pkcs8`, `*.crt`, `*.cer`, `*.der`, `*.ppk`, `*.ovpn`
    * `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`
@@ -314,7 +314,10 @@ CodeWinnow applies three layers of defensive local controls:
    * Replaces recognizable high-confidence secret patterns (private key blocks, AWS Access Key IDs, GitHub tokens, Slack tokens, Google API keys, OpenAI/Anthropic keys) with markers such as `[REDACTED SECRET: aws-access-key-id]`.
    * **Source files on disk are never modified.**
 3. **Filesystem safety:**
-   * Ignores symlinks resolving outside the repository root (`symlink-outside-root`) and rejects circular symlinks.
+   * Ignores symlinks resolving outside the repository root (`symlink-outside-root`), rejects circular symlinks, and checks `isSensitivePath` on the `realpath`-resolved target so in-root symlink aliases to sensitive files cannot bypass exclusions.
+   * Exported `readFiles` / `readFileInfo` string-path calls enforce the same sensitive-path check (`sensitive-file`) and 10 MB default per-file size limit (`file-too-large`) as `getFiles`, skipping rejected paths rather than throwing.
+   * Repository config (`manifest` in `.codewinnowrc` / `.codewinnow.json`) is root-confined to the target directory — absolute, `~`, `..` escape, and symlinked manifest/ancestor-escape paths are rejected. Explicit CLI `--manifest` flags remain unrestricted.
+   * `--dry-run` never writes output or manifest files, regardless of config or flags.
    * Automatically excludes `--output` and `--manifest` destination paths from scanning.
 
 ### Excluding Personal or Private Directories
