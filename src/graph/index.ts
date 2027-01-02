@@ -3,6 +3,7 @@ import { LocalDependencyGraph } from './types.js';
 import { resolveTsJsGraphEdges } from './ts-js-resolver.js';
 import { resolvePythonGraphEdges } from './python-resolver.js';
 import { resolveJavaGraphEdges } from './java-resolver.js';
+import { resolveSqlGraphEdges } from './sql-resolver.js';
 
 export { type LocalDependencyGraph, makeEdgeKey, addGraphEdge } from './types.js';
 export { type PythonImportRef, stripPythonCommentsAndStrings, parsePythonImports } from './python-resolver.js';
@@ -25,6 +26,14 @@ export {
   resolveJavaGraphWithDiagnostics,
   resolveJavaGraphEdges,
 } from './java-resolver.js';
+export {
+  type ParsedSqlIdentifier,
+  type DbtRefExtraction,
+  type SqlObjectEntry,
+  extractJinjaAndStrip,
+  stripSqlCommentsAndStrings,
+  resolveSqlGraphEdges,
+} from './sql-resolver.js';
 
 /**
  * Builds a local import graph for the provided validated files without executing repository code.
@@ -53,6 +62,7 @@ export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependen
   resolveTsJsGraphEdges(files, normalizedToOriginal, fileSet, graph);
   resolvePythonGraphEdges(files, normalizedToOriginal, fileSet, graph);
   resolveJavaGraphEdges(files, normalizedToOriginal, fileSet, graph);
+  resolveSqlGraphEdges(files, normalizedToOriginal, fileSet, graph);
 
   return graph;
 }
