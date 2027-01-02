@@ -465,7 +465,11 @@ export async function getFiles(
     };
   }
 
-  return validatedFiles.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  return validatedFiles.sort((a, b) => {
+    if (a.relativePath < b.relativePath) return -1;
+    if (a.relativePath > b.relativePath) return 1;
+    return 0;
+  });
 }
 
 /**

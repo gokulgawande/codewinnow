@@ -85,6 +85,22 @@ export function comparePaths(a: string, b: string): number {
 
 export type PackingStrategy = 'monotonic-prefix-fallback' | 'best-fit';
 
+export type RankingStrategy =
+  | 'qroot-density'
+  | 'sqrt-density'
+  | 'log-density'
+  | 'role-tier-log'
+  | 'score-only';
+
+const VALID_PACKING_STRATEGIES = new Set<string>(['monotonic-prefix-fallback', 'best-fit']);
+const VALID_RANKING_STRATEGIES = new Set<string>([
+  'qroot-density',
+  'sqrt-density',
+  'log-density',
+  'role-tier-log',
+  'score-only',
+]);
+
 export interface SelectorOptions {
   maxOutputTokens?: number;
   format?: OutputFormat;
@@ -93,6 +109,8 @@ export interface SelectorOptions {
   disableGraphExpansion?: boolean;
   /** Packing policy: Option B default ('monotonic-prefix-fallback') or API-only dev candidate ('best-fit'). */
   packingStrategy?: PackingStrategy;
+  /** API-only ranking arm for reproducible evaluation (default: 'qroot-density'). */
+  rankingStrategy?: RankingStrategy;
 }
 
 export interface SelectionResult {
@@ -179,7 +197,7 @@ export const CODE_EXTENSIONS = new Set([
 ]);
 
 /** Recognized documentation extensions discounted during scoring and excluded from primary code seeds */
-export const DOC_EXTENSIONS = new Set([
+export const DOC_EXTENSIONS: ReadonlySet<string> = new Set([
   '.md', '.txt', '.rst', '.adoc', '.asciidoc',
 ]);
 
@@ -856,6 +874,18 @@ export function selectTaskFiles(
       throw new Error('Invalid maxOutputTokens: must be a positive integer.');
     }
   }
+  const packingStrategy: PackingStrategy = options.packingStrategy ?? 'monotonic-prefix-fallback';
+  if (!VALID_PACKING_STRATEGIES.has(packingStrategy)) {
+    throw new Error(
+      `Invalid packingStrategy "${String(options.packingStrategy)}": must be one of ${Array.from(VALID_PACKING_STRATEGIES).join(', ')}.`
+    );
+  }
+  const rankingStrategy: RankingStrategy = options.rankingStrategy ?? 'qroot-density';
+  if (!VALID_RANKING_STRATEGIES.has(rankingStrategy)) {
+    throw new Error(
+      `Invalid rankingStrategy "${String(options.rankingStrategy)}": must be one of ${Array.from(VALID_RANKING_STRATEGIES).join(', ')}.`
+    );
+  }
 
   const query = parseTaskQuery(taskQuery);
   const taskQueryHash = hashTaskDescription(taskQuery);
@@ -1049,7 +1079,23 @@ export function selectTaskFiles(
     const framedTokens = (typeof rawFramed === 'number' && Number.isFinite(rawFramed) && rawFramed > 0)
       ? rawFramed
       : 1;
-    const density = c.totalScore / Math.pow(framedTokens, 0.25);
+    let density: number;
+    switch (rankingStrategy) {
+      case 'sqrt-density':
+        density = c.totalScore / Math.sqrt(framedTokens);
+        break;
+      case 'log-density':
+      case 'role-tier-log':
+        density = c.totalScore / Math.log2(framedTokens + 2);
+        break;
+      case 'score-only':
+        density = c.totalScore;
+        break;
+      case 'qroot-density':
+      default:
+        density = c.totalScore / Math.pow(framedTokens, 0.25);
+        break;
+    }
     return {
       candidate: c,
       rank: 0,
@@ -1059,12 +1105,29 @@ export function selectTaskFiles(
     };
   });
 
+  const ROLE_RANK_TIER: Record<RelationshipKind, number> = {
+    'primary-implementation': 3,
+    'direct-dependency': 2,
+    'direct-caller': 2,
+    'direct-regression-test': 2,
+    'incidental-lexical': 1,
+    'incidental-test': 0,
+    documentation: 0,
+    unmatched: 0,
+  };
+
   // Sort eligible candidates into budget-independent total order π:
-  // 1. Utility density (score / framedTokens^0.25) descending
+  // 0. Optional role tier descending (only for 'role-tier-log' evaluation arm)
+  // 1. Utility density descending (default: score / framedTokens^0.25)
   // 2. Total score descending
   // 3. Framed tokens ascending
   // 4. Relative path ascending (locale-independent code-unit order)
   rankedEligible.sort((a, b) => {
+    if (rankingStrategy === 'role-tier-log') {
+      const ta = ROLE_RANK_TIER[a.candidate.relationshipKind] ?? 0;
+      const tb = ROLE_RANK_TIER[b.candidate.relationshipKind] ?? 0;
+      if (ta !== tb) return tb - ta;
+    }
     if (Math.abs(b.density - a.density) > 1e-9) {
       return b.density - a.density;
     }
@@ -1108,13 +1171,12 @@ export function selectTaskFiles(
   let budgetSatisfied = true;
   let selectedTokens = 0;
   let prefixHaltedAt: string | null = null;
+  let emptyPrefixFallbackActive = false;
 
   if (options.maxOutputTokens !== undefined) {
     const maxBudget = options.maxOutputTokens;
-    const packingStrategy: PackingStrategy = options.packingStrategy ?? 'monotonic-prefix-fallback';
     const admittedItems: RankedCandidate[] = [];
     let currentTokens = 0;
-    let emptyPrefixFallbackActive = false;
 
     const pushPackingOmission = (
       item: RankedCandidate,
@@ -1321,7 +1383,10 @@ export function selectTaskFiles(
     if (options.maxOutputTokens !== undefined) {
       lines.push(`Token Budget      : ${selectedTokens.toLocaleString()} / ${options.maxOutputTokens.toLocaleString()} tokens (${budgetSatisfied ? 'SATISFIED' : 'EXCEEDED'})`);
       if (prefixHaltedAt) {
-        lines.push(`Prefix Halted At  : ${prefixHaltedAt} (monotonic prefix stop)`);
+        const modeNote = emptyPrefixFallbackActive
+          ? 'empty-prefix fallback active — skipped oversized leading item(s)'
+          : 'monotonic prefix stop';
+        lines.push(`Prefix Halted At  : ${prefixHaltedAt} (${modeNote})`);
       }
     } else {
       lines.push(`Context Tokens    : ${selectedTokens.toLocaleString()} tokens`);

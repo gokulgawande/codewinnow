@@ -1174,11 +1174,25 @@ describe('Task-Aware Selector Unit Tests', () => {
         'src/c_small_third.ts',
       ]);
 
+      // Monotonicity holds strictly across non-fallback budgets: halted ⊆ generous3
+      const generous3 = selectTaskFiles(threeFiles, 'fix reconcileLedgerAlpha reconcile ledger', {
+        maxOutputTokens: 600,
+      });
+      const haltedPaths = new Set(halted.selectedFiles.map(f => f.relativePath));
+      const generous3Paths = new Set(generous3.selectedFiles.map(f => f.relativePath));
+      for (const p of haltedPaths) {
+        expect(generous3Paths.has(p)).toBe(true);
+      }
+      expect(generous3Paths.has('src/b_large_second.ts')).toBe(true);
+
+      // Transition characterization: at budget 90 (below rank #1) Option B selects only beta;
+      // once budget reaches 400 (rank #1 fits), rank #1 (alpha) enters and beta remains included.
       const generous = selectTaskFiles(files, 'fix reconcileLedgerAlpha reconcile ledger', {
         maxOutputTokens: 400,
       });
       const generousPaths = new Set(generous.selectedFiles.map(f => f.relativePath));
       expect(generousPaths.has('src/alpha_reconciler.ts')).toBe(true);
+      expect(generousPaths.has('src/beta_ledger_helper.ts')).toBe(true);
     });
 
     it('records precise Stage A omission reasons and dependencyEdges telemetry', () => {
