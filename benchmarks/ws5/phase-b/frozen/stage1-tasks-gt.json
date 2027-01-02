@@ -1,0 +1,756 @@
+{
+  "schemaVersion": "1.0",
+  "stage": 1,
+  "frozenBeforeCodeWinnowRun": true,
+  "tasks": [
+    {
+      "taskId": "unstorage-t1",
+      "stage": 1,
+      "repo": "unstorage",
+      "language": "ts-js",
+      "category": "flow-understanding",
+      "taskQuery": "How does createStorage handle the `type` option (`text`, `json`, `bytes`, `blob`, `stream`) across getItem and getItems? Trace what happens when a value was written with setItemRaw as either a `base64:` string or native binary, how drivers that implement batch getItems are combined with raw reads while preserving input order, and how drivers that normalize echoed keys still keep their requested type.",
+      "targetComponent": "Typed item reading pipeline (getTypedItem, toValueType, isRawValue, getItems batching, and raw value converters)",
+      "relevantFiles": [
+        {
+          "path": "src/storage.ts",
+          "importance": "core",
+          "rationale": "Defines isRawType, isRawValue, toValueType, getTypedItem, getItem, and the getItems batch/fallback and order-restoration logic."
+        },
+        {
+          "path": "src/_utils.ts",
+          "importance": "core",
+          "rationale": "Implements BASE64_PREFIX, deserializeRaw, stringify, toBytes, toBlob, toStream, readChunks, and chunkToBytes used by typed reads."
+        },
+        {
+          "path": "src/types.ts",
+          "importance": "core",
+          "rationale": "Declares GetItemType, GetItemTypeMap, GetItemOptions, GetItemsInput, GetItemsValue, and the typed Storage/Driver method overloads."
+        },
+        {
+          "path": "src/utils.ts",
+          "importance": "core",
+          "rationale": "Provides normalizeKey and joinKeys used to normalize requested keys and reconstruct full mount-prefixed keys in getItems results."
+        },
+        {
+          "path": "test/storage.test.ts",
+          "importance": "supporting",
+          "rationale": "Covers raw conversion (`bytes`, `blob`, `stream`), `text`/`json` decoding of raw values, mixed-order batch getItems, and key-normalizing drivers."
+        },
+        {
+          "path": "test/storage.test-d.ts",
+          "importance": "supporting",
+          "rationale": "Verifies TypeScript return-type inference for typed getItem and getItems overloads."
+        },
+        {
+          "path": "src/drivers/memory.ts",
+          "importance": "supporting",
+          "rationale": "Default driver used when no driver is supplied; stores native binary values without implementing batch getItems, exercising the fallback path."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/server.ts",
+          "rationale": "Handles HTTP requests using the `Accept: application/octet-stream` header to pick getItem vs getItemRaw, not the `type` conversion pipeline or getItems."
+        },
+        {
+          "path": "src/tracing.ts",
+          "rationale": "Wraps storage operations in Node.js diagnostics channels without modifying typed decoding, batching, or return ordering."
+        },
+        {
+          "path": "src/drivers/http.ts",
+          "rationale": "Implements single-item HTTP requests (getItem/getItemRaw) with no batch getItems method or type conversion logic."
+        },
+        {
+          "path": "src/drivers/overlay.ts",
+          "rationale": "Delegates getItem across layers and checks tombstones, without implementing getItems or typed value conversion."
+        }
+      ]
+    },
+    {
+      "taskId": "unstorage-t2",
+      "stage": 1,
+      "repo": "unstorage",
+      "language": "ts-js",
+      "category": "modification-impact",
+      "taskQuery": "We want to align key validation across prefixStorage, createStorage, createStorageHandler, and the filesystem/HTTP drivers so that dot segments (`.` / `..`) and `?` truncation behave consistently everywhere instead of having slightly different checks in each layer. What files and tests are impacted if we tighten prefixStorage's itemKey helper and centralize/align normalizeKey, normalizeBaseKey, hasDotSegment, and driver-level key checks?",
+      "targetComponent": "Key normalization, dot-segment rejection, and namespace prefixing across core storage, HTTP server, and path/URL drivers",
+      "relevantFiles": [
+        {
+          "path": "src/utils.ts",
+          "importance": "core",
+          "rationale": "Defines prefixStorage (including its itemKey helper and `?` base check), normalizeKey, normalizeBaseKey, and hasDotSegment."
+        },
+        {
+          "path": "src/storage.ts",
+          "importance": "core",
+          "rationale": "Defines normalizeItemKey and normalizeBase wrappers using hasDotSegment and enforces them across item, base, and mount operations."
+        },
+        {
+          "path": "src/server.ts",
+          "importance": "core",
+          "rationale": "Decodes request paths, splits at `?`, distinguishes base keys, and rejects empty or dot-segment keys before calling authorize."
+        },
+        {
+          "path": "src/drivers/utils/index.ts",
+          "importance": "core",
+          "rationale": "Provides driver-level normalizeKey, encodeURLSegment, encodeURLKey, and assertURLPathKey with separate dot-segment and control-character checks."
+        },
+        {
+          "path": "src/drivers/fs-lite.ts",
+          "importance": "core",
+          "rationale": "Uses its own PATH_TRAVERSE_RE regex in the `r(key)` helper to reject `..` segments before joining against base."
+        },
+        {
+          "path": "src/drivers/fs.ts",
+          "importance": "supporting",
+          "rationale": "Duplicates the same PATH_TRAVERSE_RE check in `r(key)` and would need to stay consistent with fs-lite and core validation."
+        },
+        {
+          "path": "src/drivers/http.ts",
+          "importance": "supporting",
+          "rationale": "Encodes item and base keys through encodeURLKey, relying on encodeURLSegment to reject empty and dot segments."
+        },
+        {
+          "path": "test/storage.test.ts",
+          "importance": "supporting",
+          "rationale": "Contains the invalid keys test suite covering empty keys, dot segments, non-segment dots, and prefixStorage base/key rejection."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/drivers/memory.ts",
+          "rationale": "Stores keys directly in a JavaScript Map with no filesystem path resolution or URL encoding risks."
+        },
+        {
+          "path": "src/drivers/overlay.ts",
+          "rationale": "Passes keys straight through to child layer drivers without its own path or URL validation logic."
+        },
+        {
+          "path": "src/tracing.ts",
+          "rationale": "Calls normalizeKey/normalizeBaseKey only to populate diagnostics-channel trace context metadata, not to validate or block keys."
+        },
+        {
+          "path": "src/drivers/utils/path.ts",
+          "rationale": "Implements joinURL and withTrailingSlash string helpers without performing any key or segment validation."
+        }
+      ]
+    },
+    {
+      "taskId": "unstorage-t3",
+      "stage": 1,
+      "repo": "unstorage",
+      "language": "ts-js",
+      "category": "defect-investigation",
+      "taskQuery": "Calling `storage.clear('cache')` on an `fs` or `fs-lite` backed storage wipes sibling directories outside `cache/`, and `storage.getKeys('sub', { maxDepth: 0 })` misses files directly under `sub/` even though they exist on disk. Investigate why scoped `clear` and `getKeys` with `maxDepth` behave incorrectly across createStorage and the filesystem drivers.",
+      "targetComponent": "Scoped clear and getKeys (with flags.maxDepth) across createStorage and the fs / fs-lite drivers",
+      "relevantFiles": [
+        {
+          "path": "src/storage.ts",
+          "importance": "core",
+          "rationale": "Computes mount.relativeBase for getKeys and clear, and skips filterKeyByDepth when all matching mounts advertise flags.maxDepth."
+        },
+        {
+          "path": "src/drivers/fs-lite.ts",
+          "importance": "core",
+          "rationale": "Advertises flags.maxDepth = true, yet ignores `_base` in getKeys and takes no base in clear, always passing `r('.')` to readdirRecursive and rmRecursive."
+        },
+        {
+          "path": "src/drivers/fs.ts",
+          "importance": "core",
+          "rationale": "Has the exact same defect: advertises flags.maxDepth = true while ignoring `_base` in getKeys and scanning/deleting from `r('.')`."
+        },
+        {
+          "path": "src/drivers/utils/node-fs.ts",
+          "importance": "core",
+          "rationale": "Implements readdirRecursive (returning paths relative to the passed dir and decrementing maxDepth from that root) and rmRecursive."
+        },
+        {
+          "path": "src/utils.ts",
+          "importance": "supporting",
+          "rationale": "Implements normalizeBaseKey, filterKeyByDepth, and filterKeyByBase used by storage.getKeys when post-filtering keys returned by drivers."
+        },
+        {
+          "path": "test/drivers/fs-lite.test.ts",
+          "importance": "supporting",
+          "rationale": "Tests fs-lite native maxDepth only with an empty base `''`, which hides the dropped `_base` bug."
+        },
+        {
+          "path": "test/drivers/fs.test.ts",
+          "importance": "supporting",
+          "rationale": "Test suite for the fs driver where scoped getKeys/clear behavior is exercised."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/drivers/memory.ts",
+          "rationale": "Does not advertise flags.maxDepth and stores keys in a flat Map rather than recursively reading or removing directories."
+        },
+        {
+          "path": "src/drivers/overlay.ts",
+          "rationale": "Does not implement clear, does not set flags.maxDepth, and does not perform filesystem recursion."
+        },
+        {
+          "path": "src/server.ts",
+          "rationale": "Simply delegates DELETE requests on base keys to storage.clear(key) and GET requests to storage.getKeys(key)."
+        },
+        {
+          "path": "src/tracing.ts",
+          "rationale": "Only wraps getKeys and clear with diagnostics channels without altering base resolution or depth filtering."
+        }
+      ]
+    },
+    {
+      "taskId": "unstorage-t4",
+      "stage": 1,
+      "repo": "unstorage",
+      "language": "ts-js",
+      "category": "test-intent",
+      "taskQuery": "When `storage.watch(callback)` is active on a driver without native `watch`, `storage.setItem` fires `('update', key)` notifications, but `storage.setItems` emits no watch events on either the batch `driver.setItems` path or the `driver.setItem` fallback (including through `prefixStorage`). Fix `setItems` so it notifies watchers consistently with `setItem` without invoking `driver.setItem` twice when `driver.setItems` is provided, and add focused regression tests covering batch `driver.setItems`, fallback `driver.setItem`, and `prefixStorage`.",
+      "targetComponent": "Storage.setItems watch notification behavior and prefixStorage forwarding",
+      "relevantFiles": [
+        {
+          "path": "src/storage.ts",
+          "importance": "core",
+          "rationale": "Implements setItems (missing `!driver.watch` onChange emission on both the batch and fallback branches) alongside setItem and onChange."
+        },
+        {
+          "path": "src/utils.ts",
+          "importance": "core",
+          "rationale": "Wraps setItems and watch in prefixStorage so watcher callbacks receive namespace-stripped keys."
+        },
+        {
+          "path": "src/types.ts",
+          "importance": "core",
+          "rationale": "Defines the Storage.setItems, Driver.setItems, and WatchCallback contracts."
+        },
+        {
+          "path": "test/storage.test.ts",
+          "importance": "supporting",
+          "rationale": "Contains the existing watch, prefixStorage watch, and setItems regression tests where new setItems watch regression tests belong."
+        },
+        {
+          "path": "src/drivers/memory.ts",
+          "importance": "supporting",
+          "rationale": "Standard driver without native watch or setItems, exercising the fallback path in tests."
+        },
+        {
+          "path": "test/drivers/utils.ts",
+          "importance": "supporting",
+          "rationale": "Shared driver test suite that verifies setItems behavior across drivers."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/tracing.ts",
+          "rationale": "Emits Node.js diagnostics-channel events for setItems, which are separate from storage.watch callbacks."
+        },
+        {
+          "path": "src/server.ts",
+          "rationale": "Exposes single-item HTTP PUT/DELETE endpoints and never invokes setItems or watch."
+        },
+        {
+          "path": "src/drivers/fs.ts",
+          "rationale": "Implements native chokidar watching, which bypasses the `!driver.watch` fallback path in storage.ts."
+        },
+        {
+          "path": "src/drivers/overlay.ts",
+          "rationale": "Implements neither setItems nor native watch."
+        }
+      ]
+    },
+    {
+      "taskId": "click-t1",
+      "stage": 1,
+      "repo": "click",
+      "language": "python",
+      "category": "flow-understanding",
+      "taskQuery": "Trace how Click handles shell completion end-to-end from `Command._main_shell_completion` and `shell_complete` through `ShellComplete.get_completions`, `_resolve_context`, and `_resolve_incomplete` for nested groups and groups with `chain=True`. Explain how `resilient_parsing`, splitting `=` on long options, and the `--` end-of-options marker determine which Command, Argument, Option, or ParamType `shell_complete` method runs.",
+      "targetComponent": "Shell completion dispatch and context/incomplete resolution pipeline",
+      "relevantFiles": [
+        {
+          "path": "src/click/shell_completion.py",
+          "importance": "core",
+          "rationale": "Implements shell_complete, ShellComplete.get_completions, _resolve_context (including chain=True loop), _resolve_incomplete, _is_incomplete_option, and _is_incomplete_argument."
+        },
+        {
+          "path": "src/click/core.py",
+          "importance": "core",
+          "rationale": "Defines Command._main_shell_completion, Command.shell_complete, Group.resolve_command, Group.shell_complete, Parameter.shell_complete, and resilient_parsing handling in _parse_args."
+        },
+        {
+          "path": "src/click/types.py",
+          "importance": "core",
+          "rationale": "Implements ParamType.shell_complete and overrides on Choice, File, and Path that produce CompletionItem suggestions."
+        },
+        {
+          "path": "tests/test_shell_completion.py",
+          "importance": "supporting",
+          "rationale": "Exercises nested groups, chained groups, chained arguments with nargs, and option/command completion dispatch."
+        },
+        {
+          "path": "tests/unit/test_shell_completion/test_shell_complete.py",
+          "importance": "supporting",
+          "rationale": "Tests the top-level shell_complete entry point and byte-mode script output."
+        },
+        {
+          "path": "src/click/utils.py",
+          "importance": "supporting",
+          "rationale": "Provides echo used by shell_complete to emit raw LF-preserving completion scripts and results."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/click/formatting.py",
+          "rationale": "Formats help pages and wraps text; not involved in shell completion resolution."
+        },
+        {
+          "path": "src/click/testing.py",
+          "rationale": "Provides CliRunner for tests rather than runtime shell completion handling."
+        },
+        {
+          "path": "src/click/exceptions.py",
+          "rationale": "Defines CLI exceptions; resilient_parsing suppresses UsageError during completion instead of formatting errors."
+        },
+        {
+          "path": "src/click/decorators.py",
+          "rationale": "Defines command/option decorators used at construction time, not during completion context traversal."
+        }
+      ]
+    },
+    {
+      "taskId": "click-t2",
+      "stage": 1,
+      "repo": "click",
+      "language": "python",
+      "category": "modification-impact",
+      "taskQuery": "If we update `term_len` in Click to measure display cell width (for example handling wide CJK or combining characters) instead of only returning `len(strip_ansi(x))`, which runtime modules and tests are affected? Trace every caller that relies on `term_len` or `TextWrapper` for alignment, wrapping, help definitions, and progress bars.",
+      "targetComponent": "Visible terminal width calculation (`term_len`, `strip_ansi`) and all wrapping/alignment callers",
+      "relevantFiles": [
+        {
+          "path": "src/click/_compat.py",
+          "importance": "core",
+          "rationale": "Defines strip_ansi and term_len, the single source of truth for visible character width."
+        },
+        {
+          "path": "src/click/_textwrap.py",
+          "importance": "core",
+          "rationale": "Overrides TextWrapper._wrap_chunks to route every indent and chunk width measurement through term_len."
+        },
+        {
+          "path": "src/click/formatting.py",
+          "importance": "core",
+          "rationale": "Calls term_len across measure_table, wrap_text paragraph indent detection, HelpFormatter.write_usage, and HelpFormatter.write_dl."
+        },
+        {
+          "path": "src/click/_termui_impl.py",
+          "importance": "core",
+          "rationale": "Imports and uses term_len in ProgressBar rendering to compute clutter_length and line_len."
+        },
+        {
+          "path": "tests/unit/test_formatting/test_wrap_text.py",
+          "importance": "supporting",
+          "rationale": "Tests visible-width wrapping behavior for styled indents, ANSI bodies, and long words."
+        },
+        {
+          "path": "tests/unit/test_formatting/test_HelpFormatter.py",
+          "importance": "supporting",
+          "rationale": "Tests HelpFormatter layout calculations (usage prefix and definition list padding) that depend on term_len."
+        },
+        {
+          "path": "tests/unit/test__compat/test_term_len.py",
+          "importance": "supporting",
+          "rationale": "Directly unit-tests term_len's contract."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/click/shell_completion.py",
+          "rationale": "Formats raw shell completion output without measuring terminal display width or wrapping lines."
+        },
+        {
+          "path": "src/click/exceptions.py",
+          "rationale": "Builds error message strings without calling term_len or TextWrapper."
+        },
+        {
+          "path": "src/click/globals.py",
+          "rationale": "Manages only the thread-local Context stack and color default lookup."
+        },
+        {
+          "path": "src/click/types.py",
+          "importance": "unnecessary",
+          "rationale": "Handles parameter conversion and validation, unrelated to terminal display width."
+        }
+      ]
+    },
+    {
+      "taskId": "click-t3",
+      "stage": 1,
+      "repo": "click",
+      "language": "python",
+      "category": "defect-investigation",
+      "taskQuery": "On a command configured with `context_settings={'token_normalize_func': str.lower}` and an option `--method` backed by `click.Choice(['get', 'post'])`, passing `--METHOD get` works at runtime, and unknown options suggest `--method` correctly, yet shell completion after `--METHOD ` or `--METHOD=` fails to offer `get` and `post`. Investigate why shell completion does not honor `ctx.token_normalize_func` for options and compare it with how `Command._parse_args`, `Group.resolve_command`, and `Choice.convert` apply normalization.",
+      "targetComponent": "Option normalization inconsistency between shell completion (`_is_incomplete_option` / `_resolve_incomplete`) and core parsing",
+      "relevantFiles": [
+        {
+          "path": "src/click/shell_completion.py",
+          "importance": "core",
+          "rationale": "_is_incomplete_option compares raw `last_option in param.opts` without applying ctx.token_normalize_func, and _resolve_incomplete splits `=` without normalizing the option name."
+        },
+        {
+          "path": "src/click/core.py",
+          "importance": "core",
+          "rationale": "Shows the canonical normalization pattern using `_split_opt` + `ctx.token_normalize_func` in Command._parse_args and Group.resolve_command, and inherits token_normalize_func on child contexts."
+        },
+        {
+          "path": "src/click/_base_utils.py",
+          "importance": "core",
+          "rationale": "Defines `_split_opt`, required to split option prefixes from names before applying token_normalize_func."
+        },
+        {
+          "path": "src/click/types.py",
+          "importance": "core",
+          "rationale": "Choice.convert applies ctx.token_normalize_func when matching choice values, contrasting with shell completion option lookup."
+        },
+        {
+          "path": "tests/test_normalization.py",
+          "importance": "supporting",
+          "rationale": "Covers runtime option, choice, command, and suggestion normalization, but lacks shell completion coverage."
+        },
+        {
+          "path": "tests/test_shell_completion.py",
+          "importance": "supporting",
+          "rationale": "Covers _resolve_incomplete and option value completion without testing token_normalize_func."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/click/exceptions.py",
+          "rationale": "Formats NoSuchOption/NoSuchCommand close-match suggestions after parsing fails, not during completion matching."
+        },
+        {
+          "path": "src/click/formatting.py",
+          "rationale": "Imports `_split_opt` only in join_options to sort option display strings in help output."
+        },
+        {
+          "path": "src/click/decorators.py",
+          "rationale": "Attaches Option and Command metadata at definition time and does not perform token normalization."
+        },
+        {
+          "path": "src/click/testing.py",
+          "rationale": "Provides CliRunner isolation and output capture, unrelated to token_normalize_func in completion."
+        }
+      ]
+    },
+    {
+      "taskId": "click-t4",
+      "stage": 1,
+      "repo": "click",
+      "language": "python",
+      "category": "test-intent",
+      "taskQuery": "In `CliRunner.invoke` with `capture='fd'`, if `cap_out.start()` succeeds (duplicating and redirecting fd 1 to a temporary file) and `cap_err.start()` then raises `OSError`, the `except OSError:` handler drops both `cap_out` and `cap_err` without calling `cap_out.stop()`, permanently leaving fd 1 redirected and leaking the duplicated fd and temporary file. Fix this partial-start cleanup leak in `CliRunner.invoke` and add focused regression tests verifying fd 1 and the saved fd are properly restored and closed when `cap_err.start()` fails.",
+      "targetComponent": "`CliRunner.invoke` and `_FDCapture` partial-start error cleanup",
+      "relevantFiles": [
+        {
+          "path": "src/click/testing.py",
+          "importance": "core",
+          "rationale": "Implements _FDCapture.start/stop and CliRunner.invoke's `capture == 'fd'` setup and `finally` teardown where the partial-start leak occurs."
+        },
+        {
+          "path": "tests/test_testing.py",
+          "importance": "core",
+          "rationale": "Hosts all `capture='fd'` integration tests (test_capture_fd_*) where the partial-start cleanup regression test should be added."
+        },
+        {
+          "path": "tests/unit/test_testing/test__NamedTextIOWrapper.py",
+          "importance": "core",
+          "rationale": "Tests `_original_fd` / `fileno()` behavior tied to `CliRunner` fd capture setup."
+        },
+        {
+          "path": "tests/unit/test_testing/test_StreamMixer.py",
+          "importance": "supporting",
+          "rationale": "Covers the StreamMixer output buffers into which `_FDCapture.stop()` merges captured fd bytes."
+        },
+        {
+          "path": "tests/unit/test_testing/test_BytesIOCopy.py",
+          "importance": "supporting",
+          "rationale": "Covers the BytesIOCopy buffer mirroring used by StreamMixer during fd capture teardown."
+        },
+        {
+          "path": "src/click/_compat.py",
+          "importance": "supporting",
+          "rationale": "Provides `_find_binary_reader` and `should_strip_ansi` used by CliRunner.isolation around fd capture."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/click/utils.py",
+          "rationale": "echo and open_file operate on Python stream objects and do not call os.dup/os.dup2 or manage _FDCapture."
+        },
+        {
+          "path": "src/click/_termui_impl.py",
+          "rationale": "Implements terminal progress bars, editors, and pagers, unrelated to CliRunner fd capture."
+        },
+        {
+          "path": "src/click/formatting.py",
+          "rationale": "Only its FORCED_WIDTH global is saved and restored in CliRunner.isolation; it does not interact with OS fds."
+        },
+        {
+          "path": "src/click/core.py",
+          "rationale": "Command.main executes inside CliRunner's isolation context without managing fd redirection."
+        }
+      ]
+    },
+    {
+      "taskId": "awaitility-t1",
+      "stage": 1,
+      "repo": "awaitility",
+      "language": "java",
+      "category": "flow-understanding",
+      "taskQuery": "Walk through the execution lifecycle of `ConditionAwaiter.tryAwait`: from executor shutdown validation, initial `pollDelay` sleep, and the polling loop (including `failFast`, `holdPredicateWaitTime` / `during`, ignored exception traces, and `Uninterruptibles.getUninterruptibly`) through timeout message construction, custom timeout message suppliers, deadlock detection, `ConditionEvaluationHandler.handleTimeout`, `UncaughtExceptionHandler` restoration, and `ExecutorLifecycle` cleanup.",
+      "targetComponent": "ConditionAwaiter.tryAwait polling, constraint checking, timeout handling, and cleanup lifecycle",
+      "relevantFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionAwaiter.java",
+          "importance": "core",
+          "rationale": "Implements tryAwait, executeFailFastConditionIfDefined, newTerminalFailureException, appendCustomTimeoutMessage, createTimeoutMessage, ConditionPoller, and calculateConditionEvaluationDuration."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationHandler.java",
+          "importance": "core",
+          "rationale": "Coordinates listener lifecycle events (beforeEvaluation, conditionEvaluated, exceptionIgnored, onTimeout) and runs timeoutCallback safely."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ExecutorLifecycle.java",
+          "importance": "core",
+          "rationale": "Supplies the ExecutorService and dispatches normal vs unexpected cleanup behavior invoked by ConditionAwaiter."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/FailFastCondition.java",
+          "importance": "core",
+          "rationale": "Defines CallableFailFastCondition and FailFastAssertion plus lazy failure reason suppliers evaluated by executeFailFastConditionIfDefined."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/Uninterruptibles.java",
+          "importance": "core",
+          "rationale": "Provides sleepUninterruptibly, getUninterruptibly (with Duration saturation), and shutdownUninterruptibly used throughout tryAwait."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionSettings.java",
+          "importance": "supporting",
+          "rationale": "Supplies pollDelay, maxWaitTime, minWaitTime, holdPredicateTime, unsatisfiableHoldMessage, timeoutMessageSupplier, and timeoutCallback to ConditionAwaiter."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationResult.java",
+          "importance": "supporting",
+          "rationale": "Carries successful, throwable, and ignored-exception trace state between ConditionPoller and tryAwait."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/EvaluationCleanup.java",
+          "importance": "supporting",
+          "rationale": "Encapsulates the normal and unexpected executor shutdown Consumers invoked by ExecutorLifecycle."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationLogger.java",
+          "rationale": "Concrete logging implementation of ConditionEvaluationListener, not part of the tryAwait control flow."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/InternalExecutorServiceFactory.java",
+          "rationale": "Creates the ThreadPoolExecutor before tryAwait begins; not called during polling or timeout handling."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/reflect/WhiteboxImpl.java",
+          "rationale": "Reflection utility for fieldIn lookups, unrelated to ConditionAwaiter execution."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/HamcrestToStringFilter.java",
+          "rationale": "Formats Hamcrest matcher descriptions for mismatch strings without participating in polling or cleanup."
+        }
+      ]
+    },
+    {
+      "taskId": "awaitility-t2",
+      "stage": 1,
+      "repo": "awaitility",
+      "language": "java",
+      "category": "modification-impact",
+      "taskQuery": "We want to add a new per-await callback setting alongside `timeoutCallback` and `timeoutMessageSupplier` that survives immutable `ConditionFactory` DSL chaining (such as `logging()`, `atMost()`, `during()`, and `conditionEvaluationListener()`), gets copied into `ConditionSettings` inside `generateConditionSettings()`, and is invoked during timeout handling. Which classes, constructors, `with...` copy methods, and test suites are impacted?",
+      "targetComponent": "Immutable DSL settings propagation (ConditionFactorySettings -> ConditionFactory -> ConditionSettings -> ConditionAwaiter/ConditionEvaluationHandler)",
+      "relevantFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionFactorySettings.java",
+          "importance": "core",
+          "rationale": "Immutable settings holder whose private constructor and every `with...` copy method must propagate the new field."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionFactory.java",
+          "importance": "core",
+          "rationale": "Exposes DSL methods returning new ConditionFactory copies and builds ConditionSettings in generateConditionSettings()."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionSettings.java",
+          "importance": "core",
+          "rationale": "Package-private runtime settings constructor and getters passed to every Condition and ConditionAwaiter."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionAwaiter.java",
+          "importance": "core",
+          "rationale": "Invokes appendCustomTimeoutMessage and conditionEvaluationHandler.handleTimeout on timeout and atLeast violations."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationHandler.java",
+          "importance": "core",
+          "rationale": "Reads settings.getTimeoutCallback() and coordinates listener/callback execution on timeout."
+        },
+        {
+          "path": "awaitility/src/test/java/org/awaitility/core/ConditionFactorySettingsTest.java",
+          "importance": "supporting",
+          "rationale": "Unit tests verifying ConditionFactorySettings preserves fields across copy methods."
+        },
+        {
+          "path": "awaitility/src/test/java/org/awaitility/core/ConditionEvaluationHandlerTest.java",
+          "importance": "supporting",
+          "rationale": "Directly constructs ConditionSettings instances, so constructor signature changes impact it."
+        },
+        {
+          "path": "awaitility/src/test/java/org/awaitility/OnTimeoutTest.java",
+          "importance": "supporting",
+          "rationale": "Existing reference test suite verifying timeoutCallback survives logging(), conditionEvaluationListener(), and other DSL calls."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/constraint/HoldsPredicateWaitConstraint.java",
+          "rationale": "Stores only minWaitTime, maxWaitTime, and holdConditionTime durations, not timeout callbacks or message suppliers."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/AwaitResult.java",
+          "rationale": "Immutable return value for untilOrTimeout calls; does not participate in ConditionFactorySettings propagation."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ExecutorLifecycle.java",
+          "rationale": "Encapsulates executor service creation and cleanup, independent of timeout callback configuration."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/InternalExecutorServiceFactory.java",
+          "rationale": "Builds polling ThreadPoolExecutors without holding ConditionSettings or timeout callbacks."
+        }
+      ]
+    },
+    {
+      "taskId": "awaitility-t3",
+      "stage": 1,
+      "repo": "awaitility",
+      "language": "java",
+      "category": "defect-investigation",
+      "taskQuery": "An application installs a custom JVM default `UncaughtExceptionHandler`, and tests running `await().dontCatchUncaughtExceptions().until(...)` or overlapping `await()` calls on different threads unexpectedly overwrite or clear that handler and drop uncaught exception detection. Investigate how `ConditionAwaiter` and `OriginalDefaultUncaughtExceptionHandler` capture and restore `Thread.getDefaultUncaughtExceptionHandler()` (including inside the `finally` block even when `shouldCatchUncaughtExceptions()` is false).",
+      "targetComponent": "Default UncaughtExceptionHandler capture and restoration in ConditionAwaiter and OriginalDefaultUncaughtExceptionHandler",
+      "relevantFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionAwaiter.java",
+          "importance": "core",
+          "rationale": "Unconditionally calls OriginalDefaultUncaughtExceptionHandler.set(...) in its constructor, conditionally sets itself as default handler when shouldCatchUncaughtExceptions() is true, and unconditionally resets the global default handler in finally."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/OriginalDefaultUncaughtExceptionHandler.java",
+          "importance": "core",
+          "rationale": "Stores a single JVM-wide static volatile UncaughtExceptionHandler with no reference counting or scoping for overlapping awaits."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionSettings.java",
+          "importance": "core",
+          "rationale": "Carries the catchUncaughtExceptions flag exposed via shouldCatchUncaughtExceptions()."
+        },
+        {
+          "path": "awaitility/src/test/java/org/awaitility/core/ConditionAwaiterTest.java",
+          "importance": "supporting",
+          "rationale": "Contains originalUncaughtExceptionHandlerIsSetBackAfterConditionEvaluation (issue 152) covering only a single sequential await."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionFactory.java",
+          "importance": "supporting",
+          "rationale": "Configures catchUncaughtExceptions / dontCatchUncaughtExceptions passed into ConditionSettings."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/Awaitility.java",
+          "importance": "supporting",
+          "rationale": "Holds the default catchUncaughtExceptions setting used by await() calls."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ExceptionIgnorer.java",
+          "rationale": "Filters which thrown exceptions are ignored rather than managing JVM default UncaughtExceptionHandler state."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/CheckedExceptionRethrower.java",
+          "rationale": "Provides generic-erasure rethrowing of checked exceptions; unrelated to Thread default handler restoration."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ExecutorLifecycle.java",
+          "rationale": "Manages executor shutdown callbacks invoked after the handler reset, not the handler itself."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/FailFastCondition.java",
+          "rationale": "Defines polling fail-fast predicates/assertions and does not touch Thread.setDefaultUncaughtExceptionHandler."
+        }
+      ]
+    },
+    {
+      "taskId": "awaitility-t4",
+      "stage": 1,
+      "repo": "awaitility",
+      "language": "java",
+      "category": "test-intent",
+      "taskQuery": "When polling a static field via `fieldIn(MyClass.class).ofType(int.class)` (or with `.andAnnotatedWith(...)`, i.e. without `.andWithName(...)`) times out, `CallableHamcrestCondition.generateFieldSupplierErrorMessage` prints `Field in java.lang.Class of type int ...` instead of the actual target class name, even though it already computes `objectClass` for `Class<?>` inputs. Fix this error message formatting bug and add focused regression tests in `UsingFieldSupplierTest` covering static field timeouts with `ofType` and `ofType().andAnnotatedWith(...)`.",
+      "targetComponent": "Static field timeout message formatting in CallableHamcrestCondition.generateFieldSupplierErrorMessage",
+      "relevantFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/CallableHamcrestCondition.java",
+          "importance": "core",
+          "rationale": "Computes `objectClass` on line 80 for Class<?> targets, then erroneously appends `object.getClass().getName()` on line 85 when `expectedFieldName == null`."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/FieldSupplierBuilder.java",
+          "importance": "core",
+          "rationale": "Constructs the FieldSupplier instances holding `object`, `expectedFieldType`, `expectedAnnotation`, and `expectedFieldName`."
+        },
+        {
+          "path": "awaitility/src/test/java/org/awaitility/UsingFieldSupplierTest.java",
+          "importance": "core",
+          "rationale": "Tests timeout error messages for instance and superclass field suppliers, but is missing static field timeout message tests."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/AbstractHamcrestCondition.java",
+          "importance": "supporting",
+          "rationale": "Calls getCallableDescription(supplier) when building mismatch and timeout messages."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/reflect/WhiteboxImpl.java",
+          "importance": "supporting",
+          "rationale": "Resolves static vs instance fields via getType(object) and reflection helpers used by FieldSupplierBuilder."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/ConditionAwaiter.java",
+          "rationale": "Delegates timeout description generation to AbstractHamcrestCondition.getTimeoutMessage without inspecting field suppliers."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/TimeoutEvent.java",
+          "rationale": "Value object holding the already-formatted timeout description string."
+        },
+        {
+          "path": "awaitility/src/test/java/org/awaitility/TimeoutMessageTest.java",
+          "rationale": "Tests custom timeoutMessage(Supplier<String>) appending behavior, not fieldIn description formatting."
+        },
+        {
+          "path": "awaitility/src/main/java/org/awaitility/core/HamcrestToStringFilter.java",
+          "rationale": "Formats Hamcrest matcher text rather than the target class name of a field supplier."
+        }
+      ]
+    }
+  ]
+}

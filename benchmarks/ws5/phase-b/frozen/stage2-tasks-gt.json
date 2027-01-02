@@ -1,0 +1,657 @@
+{
+  "schemaVersion": "1.0",
+  "stage": 2,
+  "frozenBeforeCodeWinnowRun": true,
+  "tasks": [
+    {
+      "taskId": "hono-t1",
+      "stage": 2,
+      "repo": "hono",
+      "language": "ts-js",
+      "category": "flow-understanding",
+      "taskQuery": "How does a request flow through Hono from app.fetch() through SmartRouter matching, HonoBase.#dispatch(), compose(), and mounted .route() sub-applications, including the single-handler fast path, HEAD handling, and custom onError() scoping?",
+      "targetComponent": "HonoBase request dispatch, middleware composition, and sub-app error handling",
+      "relevantFiles": [
+        {
+          "path": "src/hono-base.ts",
+          "importance": "core",
+          "rationale": "Implements fetch(), #dispatch() (including HEAD delegation and the single-handler fast path), #addRoute(), #handleError(), and route() wrapping of sub-app errorHandler."
+        },
+        {
+          "path": "src/compose.ts",
+          "importance": "core",
+          "rationale": "Implements compose() middleware dispatch loop, routeIndex restoration, next() double-call guard, toError() normalization, and onError/onNotFound fallback handling."
+        },
+        {
+          "path": "src/context.ts",
+          "importance": "core",
+          "rationale": "Provides Context constructed inside #dispatch(), tracking finalized state, error, errorHandler, and res header merging during middleware unwinding."
+        },
+        {
+          "path": "src/router/smart-router/router.ts",
+          "importance": "core",
+          "rationale": "Buffers routes added before first match(), selects the first router that does not throw UnsupportedPathError, and rebinds this.match to the winning router."
+        },
+        {
+          "path": "src/hono.ts",
+          "importance": "supporting",
+          "rationale": "Default Hono subclass wiring SmartRouter with [new RegExpRouter(), new TrieRouter()] when no custom router option is supplied."
+        },
+        {
+          "path": "src/http-exception.ts",
+          "importance": "supporting",
+          "rationale": "Defines HTTPException whose getResponse() method is detected by the default errorHandler in src/hono-base.ts."
+        },
+        {
+          "path": "src/utils/url.ts",
+          "importance": "supporting",
+          "rationale": "Provides getPath(), getPathNoStrict(), and mergePath() used by HonoBase to normalize route registration and incoming request paths."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/client/client.ts",
+          "rationale": "RPC client builder for issuing typed fetch requests; not involved in server-side HonoBase dispatch or compose() execution."
+        },
+        {
+          "path": "src/helper/ssg/ssg.ts",
+          "rationale": "Static site generation helper that calls app.request() offline; unrelated to core #dispatch() and sub-app errorHandler scoping."
+        },
+        {
+          "path": "src/middleware/logger/index.ts",
+          "rationale": "Example built-in middleware that consumes next() but plays no special role in HonoBase routing, compose(), or error scoping."
+        }
+      ]
+    },
+    {
+      "taskId": "hono-t2",
+      "stage": 2,
+      "repo": "hono",
+      "language": "ts-js",
+      "category": "modification-impact",
+      "taskQuery": "If we add a clock-skew tolerance option (clockTolerance in seconds) to VerifyOptions in src/utils/jwt/jwt.ts for nbf, exp, and iat checks, which files across the JWT/JWK utilities, middleware layers, and tests are impacted and need updates or verification?",
+      "targetComponent": "JWT/JWK verification options and auth middlewares",
+      "relevantFiles": [
+        {
+          "path": "src/utils/jwt/jwt.ts",
+          "importance": "core",
+          "rationale": "Defines VerifyOptions and enforces nbf, exp, and iat timestamp comparisons in verify(), and forwards verifyOpts in verifyWithJwks()."
+        },
+        {
+          "path": "src/middleware/jwt/jwt.ts",
+          "importance": "core",
+          "rationale": "Accepts verification?: VerifyOptions and spreads it into Jwt.verify() when authenticating requests."
+        },
+        {
+          "path": "src/middleware/jwk/jwk.ts",
+          "importance": "core",
+          "rationale": "Accepts verification?: VerifyOptions and passes it through to Jwt.verifyWithJwks()."
+        },
+        {
+          "path": "src/utils/jwt/types.ts",
+          "importance": "core",
+          "rationale": "Defines JWTPayload and the verification error classes (JwtTokenNotBefore, JwtTokenExpired, JwtTokenIssuedAt) affected by tolerance bounds."
+        },
+        {
+          "path": "src/utils/jwt/jwt.test.ts",
+          "importance": "supporting",
+          "rationale": "Unit tests covering verify() and verifyWithJwks() claim validation for nbf, exp, and iat."
+        },
+        {
+          "path": "src/middleware/jwt/index.test.ts",
+          "importance": "supporting",
+          "rationale": "Middleware tests verifying JWT options forwarding including verification options."
+        },
+        {
+          "path": "src/middleware/jwk/index.test.ts",
+          "importance": "supporting",
+          "rationale": "Middleware tests verifying JWK options forwarding including verification options."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/middleware/basic-auth/index.ts",
+          "rationale": "Handles HTTP Basic authentication credentials and does not use VerifyOptions or JWT claim verification."
+        },
+        {
+          "path": "src/middleware/bearer-auth/index.ts",
+          "rationale": "Checks static or custom bearer tokens without decoding or verifying JWT timestamps or VerifyOptions."
+        },
+        {
+          "path": "src/utils/crypto.ts",
+          "rationale": "General crypto helpers separate from JWT payload claim timestamp verification in src/utils/jwt/jwt.ts."
+        }
+      ]
+    },
+    {
+      "taskId": "hono-t3",
+      "stage": 2,
+      "repo": "hono",
+      "language": "ts-js",
+      "category": "defect-investigation",
+      "taskQuery": "Investigate why conditional GETs with If-None-Match containing '*' inside a comma-separated list (e.g. '\"abc\", *') do not return 304 in the ETag middleware, and explain why assigning c.res = new Response(null, { status: 304, headers: { ETag: etag } }) in etag() still retains upstream headers before deleting non-retained ones—including any edge case when upstream already set a different ETag or Set-Cookie.",
+      "targetComponent": "ETag middleware conditional matching and 304 header retention",
+      "relevantFiles": [
+        {
+          "path": "src/middleware/etag/index.ts",
+          "importance": "core",
+          "rationale": "Checks exact string equality ifNoneMatch === '*' instead of list membership, replaces c.res with a fresh 304 Response containing only ETag, and then deletes headers on c.res not in retainedHeaders."
+        },
+        {
+          "path": "src/context.ts",
+          "importance": "core",
+          "rationale": "Implements set res(_res), which copies prior this.#res.headers onto the replacement Response (skipping content-type, replacing set-cookie, and overwriting matching keys via _res.headers.set)."
+        },
+        {
+          "path": "src/middleware/etag/index.test.ts",
+          "importance": "core",
+          "rationale": "Tests conditional GET/QUERY handling, retainedHeaders behavior, and '*' wildcard matching, demonstrating the existing coverage gap."
+        },
+        {
+          "path": "src/middleware/etag/digest.ts",
+          "importance": "supporting",
+          "rationale": "Generates the body digest string used to construct the ETag header value when upstream did not provide one."
+        },
+        {
+          "path": "src/compose.ts",
+          "importance": "supporting",
+          "rationale": "Runs await next() so c.res is populated by downstream handlers before etag() evaluates c.res.ok and rewrites c.res to 304."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/middleware/cache/index.ts",
+          "rationale": "Implements Cache API response caching rather than ETag generation or If-None-Match 304 header filtering."
+        },
+        {
+          "path": "src/middleware/compress/index.ts",
+          "rationale": "Compresses response streams based on Accept-Encoding; unrelated to ETag matching or Context.set res header merging."
+        },
+        {
+          "path": "src/utils/headers.ts",
+          "rationale": "Header name constants/types only; does not implement If-None-Match parsing or 304 header retention logic."
+        }
+      ]
+    },
+    {
+      "taskId": "hono-t4",
+      "stage": 2,
+      "repo": "hono",
+      "language": "ts-js",
+      "category": "test-intent",
+      "taskQuery": "Fix bodyLimit in src/middleware/body-limit/index.ts so that a non-numeric or negative Content-Length header cannot bypass the size check via NaN > maxSize (fall through to streaming byte counting instead), and cancel rawReader before returning onError(c) when rejecting an oversized streaming body. Add/update focused regression tests in src/middleware/body-limit/index.test.ts (ensuring existing getReader mocks remain compatible or are updated appropriately).",
+      "targetComponent": "bodyLimit middleware Content-Length validation and stream cancellation",
+      "relevantFiles": [
+        {
+          "path": "src/middleware/body-limit/index.ts",
+          "importance": "core",
+          "rationale": "Uses parseInt(contentLength || '0', 10) > maxSize without guarding NaN or negative values, and returns onError(c) on stream overflow without cancelling rawReader."
+        },
+        {
+          "path": "src/middleware/body-limit/index.test.ts",
+          "importance": "core",
+          "rationale": "Contains bodyLimit unit tests including a getReader() spy mock that omits cancel() and lacks regression cases for malformed/negative Content-Length headers."
+        },
+        {
+          "path": "src/http-exception.ts",
+          "importance": "core",
+          "rationale": "Thrown with status 413 by the default onError handler inside bodyLimit()."
+        },
+        {
+          "path": "src/context.ts",
+          "importance": "supporting",
+          "rationale": "Exposes c.req.raw read and replaced by bodyLimit() after buffering chunked or headerless request bodies."
+        },
+        {
+          "path": "src/compose.ts",
+          "importance": "supporting",
+          "rationale": "Catches the default HTTPException(413) thrown by bodyLimit() and routes it to the error handler."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "src/utils/body.ts",
+          "rationale": "Parses form/text/JSON request bodies downstream; not invoked by bodyLimit() when checking Content-Length or reading raw chunks."
+        },
+        {
+          "path": "src/utils/stream.ts",
+          "rationale": "Helper utilities for response streaming rather than request body size enforcement in bodyLimit()."
+        },
+        {
+          "path": "src/middleware/timeout/index.ts",
+          "rationale": "Middleware for request execution timeouts; unrelated to body-limit Content-Length validation or reader cancellation."
+        }
+      ]
+    },
+    {
+      "taskId": "starlette-t1",
+      "stage": 2,
+      "repo": "starlette",
+      "language": "python",
+      "category": "flow-understanding",
+      "taskQuery": "Trace how max_body_size is enforced end to end when configured on Starlette(max_body_size=...) and overridden on a Route or Mount, including how RequestBodyLimitResponder manages MAX_BODY_SIZE_SCOPE_KEY, shallow scope copies, Content-Length vs streamed byte counting, and what happens when BaseHTTPMiddleware reads the body before the route runs.",
+      "targetComponent": "RequestBodyLimitMiddleware and application/route max_body_size propagation",
+      "relevantFiles": [
+        {
+          "path": "starlette/middleware/body_limit.py",
+          "importance": "core",
+          "rationale": "Implements RequestBodyLimitMiddleware, RequestBodyLimitResponder, MAX_BODY_SIZE_SCOPE_KEY, _BODY_LIMIT_RESPONDER_SCOPE_KEY reuse/override, receive_with_limit(), and send_with_limit()."
+        },
+        {
+          "path": "starlette/applications.py",
+          "importance": "core",
+          "rationale": "Inserts RequestBodyLimitMiddleware outside user middleware and ExceptionMiddleware when Starlette(max_body_size=...) is set."
+        },
+        {
+          "path": "starlette/routing.py",
+          "importance": "core",
+          "rationale": "Wraps Route.app, Mount.app, and Router.middleware_stack in RequestBodyLimitMiddleware when per-route, per-mount, or per-router max_body_size is provided."
+        },
+        {
+          "path": "starlette/middleware/base.py",
+          "importance": "core",
+          "rationale": "Defines BaseHTTPMiddleware and _CachedRequest, which can read or defer response start before a route-level RequestBodyLimitMiddleware updates active_responder.max_body_size."
+        },
+        {
+          "path": "starlette/exceptions.py",
+          "importance": "supporting",
+          "rationale": "Base HTTPException class subclassed by _RequestBodyTooLarge in body_limit.py."
+        },
+        {
+          "path": "tests/middleware/test_body_limit.py",
+          "importance": "supporting",
+          "rationale": "Documents and verifies exact runtime contracts for route overrides, shallow scope copies, stricter routes after BaseHTTPMiddleware reads, and unreliable Content-Length."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "starlette/middleware/gzip.py",
+          "rationale": "Compresses outgoing HTTP response bodies and does not inspect incoming request body limits."
+        },
+        {
+          "path": "starlette/formparsers.py",
+          "rationale": "Enforces per-field/per-part multipart limits during form parsing rather than ASGI-level max_body_size enforcement."
+        },
+        {
+          "path": "starlette/middleware/errors.py",
+          "rationale": "Handles uncaught 500 exceptions outside RequestBodyLimitMiddleware; 413 responses are handled inside RequestBodyLimitResponder."
+        }
+      ]
+    },
+    {
+      "taskId": "starlette-t2",
+      "stage": 2,
+      "repo": "starlette",
+      "language": "python",
+      "category": "modification-impact",
+      "taskQuery": "If we add a configurable cache_control or custom response header option to StaticFiles so that both 200 FileResponse and 304 NotModifiedResponse include the configured Cache-Control header, which files across StaticFiles, response classes, helpers, and tests need to be checked or updated?",
+      "targetComponent": "StaticFiles response generation and NotModifiedResponse header propagation",
+      "relevantFiles": [
+        {
+          "path": "starlette/staticfiles.py",
+          "importance": "core",
+          "rationale": "Defines StaticFiles.__init__, file_response(), get_response(), and NotModifiedResponse (whose NOT_MODIFIED_HEADERS allowlist controls what survives on 304)."
+        },
+        {
+          "path": "starlette/responses.py",
+          "importance": "core",
+          "rationale": "Defines Response and FileResponse whose headers argument and stat_result/etag generation are used by StaticFiles.file_response()."
+        },
+        {
+          "path": "tests/test_staticfiles.py",
+          "importance": "core",
+          "rationale": "Covers StaticFiles 200, 304 Not Modified, HEAD, HTML mode, and redirect behaviors that must verify header propagation."
+        },
+        {
+          "path": "starlette/datastructures.py",
+          "importance": "supporting",
+          "rationale": "Provides Headers used by StaticFiles.is_not_modified() and NotModifiedResponse to inspect and filter headers case-insensitively."
+        },
+        {
+          "path": "starlette/_utils.py",
+          "importance": "supporting",
+          "rationale": "Provides get_route_path() used by StaticFiles.get_path() to resolve incoming request paths."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "starlette/middleware/gzip.py",
+          "rationale": "Response compression middleware unrelated to StaticFiles header construction or NotModifiedResponse allowlisting."
+        },
+        {
+          "path": "starlette/templating.py",
+          "rationale": "Jinja2 template rendering helper separate from static asset serving."
+        },
+        {
+          "path": "starlette/schemas.py",
+          "rationale": "OpenAPI schema generation utility with no coupling to StaticFiles or FileResponse."
+        }
+      ]
+    },
+    {
+      "taskId": "starlette-t3",
+      "stage": 2,
+      "repo": "starlette",
+      "language": "python",
+      "category": "defect-investigation",
+      "taskQuery": "Investigate why CORSMiddleware.send() attaches Access-Control-Allow-Credentials: true and Access-Control-Expose-Headers on standard (non-preflight) requests even when the request Origin is not allowed by allow_origins or allow_origin_regex, and trace how simple_headers, allow_explicit_origin(), and Vary interact.",
+      "targetComponent": "CORSMiddleware simple response header emission",
+      "relevantFiles": [
+        {
+          "path": "starlette/middleware/cors.py",
+          "importance": "core",
+          "rationale": "Populates self.simple_headers with credentials/expose headers unconditionally in __init__ and applies headers.update(self.simple_headers) whenever Origin is not None before checking is_allowed_origin()."
+        },
+        {
+          "path": "tests/middleware/test_cors.py",
+          "importance": "core",
+          "rationale": "Verifies CORS preflight, specific origin, regex, wildcard+credentials, and Vary behavior, showing what is currently asserted vs untested for disallowed simple requests."
+        },
+        {
+          "path": "starlette/datastructures.py",
+          "importance": "core",
+          "rationale": "Provides Headers and MutableHeaders used by CORSMiddleware.send() to read Origin, update headers, and append Vary values."
+        },
+        {
+          "path": "starlette/responses.py",
+          "importance": "supporting",
+          "rationale": "Provides PlainTextResponse and Response used for preflight responses."
+        },
+        {
+          "path": "starlette/applications.py",
+          "importance": "supporting",
+          "rationale": "Shows how CORSMiddleware is registered in the Starlette middleware stack around routes and ExceptionMiddleware."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "starlette/middleware/trustedhost.py",
+          "rationale": "Validates the HTTP Host header independently of CORS Origin checks or Access-Control-* headers."
+        },
+        {
+          "path": "starlette/middleware/httpsredirect.py",
+          "rationale": "Redirects HTTP/WS schemes to HTTPS/WSS without touching CORS response headers."
+        },
+        {
+          "path": "starlette/middleware/authentication.py",
+          "rationale": "Populates scope['user']/scope['auth'] and is unrelated to CORSMiddleware.send()."
+        }
+      ]
+    },
+    {
+      "taskId": "starlette-t4",
+      "stage": 2,
+      "repo": "starlette",
+      "language": "python",
+      "category": "test-intent",
+      "taskQuery": "Fix Session in starlette/middleware/sessions.py so that del session[missing_key] does not mark session.modified or session.accessed True before super().__delitem__(key) raises KeyError, and so that no-op session.update({}) and session |= {} calls do not spuriously mark the session modified. Add focused regression tests in tests/middleware/test_session.py covering these cases alongside existing pop/setdefault modification tracking tests.",
+      "targetComponent": "Session modification tracking in SessionMiddleware",
+      "relevantFiles": [
+        {
+          "path": "starlette/middleware/sessions.py",
+          "importance": "core",
+          "rationale": "Implements Session.__delitem__(), update(), and __ior__(), which currently call mark_modified() unconditionally before checking whether the key exists or any entries changed."
+        },
+        {
+          "path": "tests/middleware/test_session.py",
+          "importance": "core",
+          "rationale": "Contains test_session_tracks_modification() and test_session_persists_mutations() where regression tests for missing-key del and empty update/|= belong."
+        },
+        {
+          "path": "starlette/requests.py",
+          "importance": "core",
+          "rationale": "Defines HTTPConnection.session property which reads scope['session'] and invokes mark_accessed()."
+        },
+        {
+          "path": "starlette/datastructures.py",
+          "importance": "supporting",
+          "rationale": "Provides MutableHeaders used by SessionMiddleware to append Set-Cookie and Vary: Cookie when session.modified or session.accessed is true."
+        },
+        {
+          "path": "starlette/applications.py",
+          "importance": "supporting",
+          "rationale": "Wires SessionMiddleware into the ASGI middleware stack used by the end-to-end tests in test_session.py."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "starlette/authentication.py",
+          "rationale": "Defines auth backends and user objects separate from cookie-backed Session dict mutation tracking."
+        },
+        {
+          "path": "starlette/middleware/authentication.py",
+          "rationale": "Handles request authentication middleware independently of SessionMiddleware cookie persistence."
+        },
+        {
+          "path": "starlette/config.py",
+          "rationale": "Environment/config loader not involved in Session tracking or Set-Cookie emission."
+        }
+      ]
+    },
+    {
+      "taskId": "spotless-t1",
+      "stage": 2,
+      "repo": "spotless",
+      "language": "java",
+      "category": "flow-understanding",
+      "taskQuery": "How does Spotless evaluate a file from LintState.of(formatter, file) through DirtyState.of(), Formatter.computeWithLint(), PaddedCell.check(), and step-level lint collection/rerun when a FormatterStep throws an exception?",
+      "targetComponent": "Core formatting, PaddedCell convergence, DirtyState, and LintState pipeline",
+      "relevantFiles": [
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/LintState.java",
+          "importance": "core",
+          "rationale": "Orchestrates DirtyState.of(), determines toLint content, calls step.lint() for non-throwing steps, and walks steps backward to reuse or rerun throwing steps for accurate line numbers."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/DirtyState.java",
+          "importance": "core",
+          "rationale": "Checks encoding, normalizes line endings to Unix, runs Formatter.computeWithLint() with an idempotency fast path, and falls back to PaddedCell.check() when F(F(x)) != F(x)."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/Formatter.java",
+          "importance": "core",
+          "rationale": "Implements computeWithLint(), storing per-step exceptions or formatStepCausedNoChange() in ValuePerStep while continuing through remaining steps."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/PaddedCell.java",
+          "importance": "core",
+          "rationale": "Classifies multi-pass formatting behavior into CONVERGE, CYCLE, or DIVERGE and selects canonical() output."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/ValuePerStep.java",
+          "importance": "supporting",
+          "rationale": "Fixed-size per-step list used by Formatter, DirtyState, PaddedCell, and LintState to align exceptions and lints with formatter steps."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/Lint.java",
+          "importance": "supporting",
+          "rationale": "Defines Lint, Lint.Has, and createFromThrowable() used when LintState converts step exceptions into reported lints."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/LineEnding.java",
+          "importance": "supporting",
+          "rationale": "Provides toUnix() and line-ending Policy applied before and after Formatter.computeWithLint()."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/JarState.java",
+          "rationale": "Resolves and caches external formatter JAR dependencies; unrelated to the LintState/DirtyState/PaddedCell execution flow."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/FeatureClassLoader.java",
+          "rationale": "Isolates third-party formatter classloading; not part of per-file DirtyState or LintState evaluation."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/GitPrePushHookInstaller.java",
+          "rationale": "Installs a Git pre-push hook script and does not participate in formatting or lint evaluation."
+        }
+      ]
+    },
+    {
+      "taskId": "spotless-t2",
+      "stage": 2,
+      "repo": "spotless",
+      "language": "java",
+      "category": "modification-impact",
+      "taskQuery": "If we add a schema version header or content-hash column to the Maven incremental index file format in FileIndex.java (currently storing only '<relativePath> <Instant>'), which files across plugin-maven incremental classes, callers, and unit tests are affected and need updates?",
+      "targetComponent": "Maven incremental up-to-date checking and FileIndex persistence",
+      "relevantFiles": [
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/FileIndex.java",
+          "importance": "core",
+          "rationale": "Owns serialization/deserialization of the index file header (PluginFingerprint) and per-file '<relativePath> <Instant>' entries."
+        },
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/IndexBasedChecker.java",
+          "importance": "core",
+          "rationale": "Calls FileIndex.getLastModifiedTime() and setLastModifiedTime() in isUpToDate()/setUpToDate() and creates FileIndexConfig."
+        },
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/PluginFingerprint.java",
+          "importance": "core",
+          "rationale": "Produces the Base64 fingerprint line read and written as the first line of the index file."
+        },
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/FileIndexConfig.java",
+          "importance": "core",
+          "rationale": "Carries projectDir, indexFile, and PluginFingerprint passed into FileIndex.read()."
+        },
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/UpToDateChecker.java",
+          "importance": "supporting",
+          "rationale": "Public interface and factory wrapping IndexBasedChecker.create() for Maven Mojos."
+        },
+        {
+          "path": "plugin-maven/src/test/java/com/diffplug/spotless/maven/incremental/FileIndexTest.java",
+          "importance": "supporting",
+          "rationale": "Unit tests directly asserting the index file format, separator errors, timestamp parsing, and fingerprint mismatch fallback."
+        },
+        {
+          "path": "plugin-maven/src/test/java/com/diffplug/spotless/maven/incremental/IndexBasedCheckerTest.java",
+          "importance": "supporting",
+          "rationale": "Tests IndexBasedChecker behavior against FileIndex."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/NoopChecker.java",
+          "rationale": "Only deletes the index file when up-to-date checking is disabled; does not parse or write index entries."
+        },
+        {
+          "path": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessTaskImpl.java",
+          "rationale": "Uses Gradle's native incremental task inputs rather than plugin-maven's FileIndex."
+        },
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/ArtifactResolver.java",
+          "rationale": "Resolves Maven artifacts for formatter steps and has no dependency on FileIndex format."
+        }
+      ]
+    },
+    {
+      "taskId": "spotless-t3",
+      "stage": 2,
+      "repo": "spotless",
+      "language": "java",
+      "category": "defect-investigation",
+      "taskQuery": "Investigate why a Java file whose header block comment (/* ... */) contains a line starting with 'import ' can have that comment corrupted when formatted by ImportOrderStep — trace firstImportLine, lastImportLine, and isMultiLineComment in ImportSorter.format().",
+      "targetComponent": "ImportSorter block-comment scanning in ImportOrderStep",
+      "relevantFiles": [
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/java/ImportSorter.java",
+          "importance": "core",
+          "rationale": "Updates firstImportLine and lastImportLine inside the next.startsWith(\"import \") branch before checking !isMultiLineComment, causing applyImportsToDocument() to replace commented lines."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/java/ImportOrderStep.java",
+          "importance": "core",
+          "rationale": "Factory and Serializable State wrapper that instantiates ImportSorter and invokes format(raw, lineFormat)."
+        },
+        {
+          "path": "testlib/src/test/java/com/diffplug/spotless/java/ImportOrderStepTest.java",
+          "importance": "core",
+          "rationale": "Existing test suite for ImportOrderStep edge cases including comments and import group ordering."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/java/ImportSorterImpl.java",
+          "importance": "supporting",
+          "rationale": "Sorts the extracted imports list returned to ImportSorter.format() before applyImportsToDocument() writes them back."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/Formatter.java",
+          "importance": "supporting",
+          "rationale": "Executes the ImportOrderStep FormatterStep on Unix-normalized file contents."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/java/RemoveUnusedImportsStep.java",
+          "rationale": "Removes unused imports via external AST/formatter tools rather than ImportSorter's line scanner."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/java/ExpandWildcardImportsStep.java",
+          "rationale": "Separate import transformation step unrelated to ImportSorter.format() comment handling."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/java/ForbidWildcardImportsStep.java",
+          "rationale": "Checks for wildcard imports independently of ImportOrderStep / ImportSorter."
+        }
+      ]
+    },
+    {
+      "taskId": "spotless-t4",
+      "stage": 2,
+      "repo": "spotless",
+      "language": "java",
+      "category": "test-intent",
+      "taskQuery": "Fix LintSuppression.relativizeAsUnix(File root, File dest) in lib/src/main/java/com/diffplug/spotless/LintSuppression.java so that a sibling directory sharing the same string prefix as root (for example root=/tmp/proj and dest=/tmp/proj-other/Foo.java) returns null instead of '-other/Foo.java', while still returning Unix-separated relative paths for true descendants and '' when root equals dest. Add focused regression tests in lib/src/test/java/com/diffplug/spotless/LintSuppressionTest.java.",
+      "targetComponent": "LintSuppression.relativizeAsUnix path prefix validation",
+      "relevantFiles": [
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/LintSuppression.java",
+          "importance": "core",
+          "rationale": "Implements relativizeAsUnix() using raw String.startsWith(rootPath) instead of boundary-aware path comparison."
+        },
+        {
+          "path": "lib/src/test/java/com/diffplug/spotless/LintSuppressionTest.java",
+          "importance": "core",
+          "rationale": "Unit test class for LintSuppression where regression tests for sibling-prefix directories, descendants, and equal paths belong."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/LintState.java",
+          "importance": "core",
+          "rationale": "Consumes relativePath in withRemovedSuppressions() to match LintSuppression rules."
+        },
+        {
+          "path": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessTaskImpl.java",
+          "importance": "supporting",
+          "rationale": "Calls LintSuppression.relativizeAsUnix(projectDir, input) to compute relativePath for Gradle lint suppression filtering."
+        },
+        {
+          "path": "plugin-maven/src/main/java/com/diffplug/spotless/maven/AbstractSpotlessMojo.java",
+          "importance": "supporting",
+          "rationale": "Calls LintSuppression.relativizeAsUnix(baseDir, file) to compute relativePath for Maven lint suppression filtering."
+        },
+        {
+          "path": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/FormatExtension.java",
+          "importance": "supporting",
+          "rationale": "Calls LintSuppression.relativizeAsUnix(root, dest) when resolving configured lint suppression paths."
+        }
+      ],
+      "plausibleUnnecessaryFiles": [
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/EncodingErrorMsg.java",
+          "rationale": "Formats character encoding mismatch errors; unrelated to path relativization or lint suppressions."
+        },
+        {
+          "path": "lib/src/main/java/com/diffplug/spotless/FilterByFileFormatterStep.java",
+          "rationale": "Wraps steps with SerializableFileFilter matching rather than LintSuppression.relativizeAsUnix()."
+        },
+        {
+          "path": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessDiagnoseTask.java",
+          "rationale": "Runs PaddedCell diagnostics on formatted files and does not call relativizeAsUnix()."
+        }
+      ]
+    }
+  ]
+}

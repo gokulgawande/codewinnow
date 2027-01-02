@@ -1,0 +1,235 @@
+{
+  "stage": 2,
+  "sampleSize": 24,
+  "tp": 24,
+  "fp": 0,
+  "byLanguage": {
+    "ts-js": { "total": 8, "tp": 8, "fp": 0 },
+    "python": { "total": 8, "tp": 8, "fp": 0 },
+    "java": { "total": 8, "tp": 8, "fp": 0 }
+  },
+  "byEdgeKind": {
+    "ts-relative": { "total": 8, "tp": 8, "fp": 0 },
+    "py-import": { "total": 8, "tp": 8, "fp": 0 },
+    "java-import": { "total": 5, "tp": 5, "fp": 0 },
+    "java-same-package": { "total": 3, "tp": 3, "fp": 0 }
+  },
+  "findings": [
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/jsx/dom/hooks/index.test.tsx",
+      "to": "src/jsx/dom/index.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 4: `import { render, useCallback, useState } from '..'` (resolves to src/jsx/dom/index.ts; target exists and contains render, useCallback, useState)"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/helper/testing/index.ts",
+      "to": "src/types.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 11: `import type { Schema } from '../../types'` (resolves to src/types.ts; target exists and contains Schema)"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "adapters/netlify/src/index.ts",
+      "to": "adapters/netlify/src/mod.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 6: `export * from './mod.ts'` (target exists)"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "adapters/netlify/src/mod.ts",
+      "to": "adapters/netlify/src/conninfo.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 2: `export { getConnInfo } from './conninfo.ts'` (target exists and contains getConnInfo)"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/jsx/context.ts",
+      "to": "src/jsx/constants.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 5: `import { DOM_RENDERER } from './constants'` (target exists and contains DOM_RENDERER)"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/jsx/dom/components.test.tsx",
+      "to": "src/jsx/hooks/index.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 7: `import { use, useEffect, useState } from '../hooks'` (resolves to src/jsx/hooks/index.ts; target exists and contains use, useEffect, useState)"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "src/client/index.ts",
+      "to": "src/client/utils.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 7: `export { parseResponse, DetailedError } from './utils'` (target exists and contains parseResponse, DetailedError)"
+    },
+    {
+      "repo": "hono",
+      "language": "ts-js",
+      "from": "runtime-tests/bun/index.test.tsx",
+      "to": "src/middleware/basic-auth/index.ts",
+      "edgeKind": "ts-relative",
+      "verdict": "TP",
+      "evidence": "line 8: `import { basicAuth } from '../../src/middleware/basic-auth'` (resolves to src/middleware/basic-auth/index.ts; target exists and contains basicAuth)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/responses.py",
+      "to": "starlette/types.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 27: `from starlette.types import Message, Receive, Scope, Send` (target exists and contains Message, Receive, Scope, Send)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/test_staticfiles.py",
+      "to": "starlette/middleware/base.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 14: `from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint` (target exists and contains symbols)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/testclient.py",
+      "to": "starlette/_utils.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 20: `from starlette._utils import is_async_callable` (target exists and contains is_async_callable)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/middleware/exceptions.py",
+      "to": "starlette/websockets.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 15: `from starlette.websockets import WebSocket` (target exists and contains WebSocket)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "starlette/staticfiles.py",
+      "to": "starlette/responses.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 16: `from starlette.responses import FileResponse, RedirectResponse, Response` (target exists and contains symbols)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/middleware/test_wsgi.py",
+      "to": "tests/types.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 8: `from tests.types import TestClientFactory` (target exists and contains TestClientFactory)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/test_exceptions.py",
+      "to": "starlette/exceptions.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 7: `from starlette.exceptions import HTTPException, WebSocketException` (target exists and contains symbols)"
+    },
+    {
+      "repo": "starlette",
+      "language": "python",
+      "from": "tests/test_testclient.py",
+      "to": "starlette/requests.py",
+      "edgeKind": "py-import",
+      "verdict": "TP",
+      "evidence": "line 20: `from starlette.requests import Request` (target exists and contains Request)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/PythonExtension.java",
+      "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessExtension.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "line 16: `package com.diffplug.gradle.spotless;` line 27: `public PythonExtension(SpotlessExtension spotless)` (target in same package, type SpotlessExtension, no explicit import or nested shadowing type)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-maven/src/main/java/com/diffplug/spotless/maven/AbstractSpotlessMojo.java",
+      "to": "plugin-maven/src/main/java/com/diffplug/spotless/maven/incremental/UpToDateChecking.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "line 76: `import com.diffplug.spotless.maven.incremental.UpToDateChecking;` used at line 231: `private UpToDateChecking upToDateChecking = UpToDateChecking.enabled();` (target exists with matching package/type)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-maven/src/main/java/com/diffplug/spotless/maven/MavenProvisioner.java",
+      "to": "lib/src/main/java/com/diffplug/spotless/Provisioner.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "line 18: `import com.diffplug.spotless.Provisioner;` used at line 24: `public static Provisioner create(ArtifactResolver artifactResolver)` (target exists with matching package/type)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessPlugin.java",
+      "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/GradleCompat.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "line 16: `package com.diffplug.gradle.spotless;` line 45: `if (GradleCompat.isPropertyPresent(project, SPOTLESS_MODERN))` (target in same package, type GradleCompat, no explicit import or nested shadowing type)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/SpotlessExtension.java",
+      "to": "plugin-gradle/src/main/java/com/diffplug/gradle/spotless/Antlr4Extension.java",
+      "edgeKind": "java-same-package",
+      "verdict": "TP",
+      "evidence": "line 16: `package com.diffplug.gradle.spotless;` lines 198-199: `public void antlr4(Action<Antlr4Extension> closure) { format(Antlr4Extension.NAME, Antlr4Extension.class, closure); }` (target in same package, type Antlr4Extension, no explicit import or nested shadowing type)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "lib/src/main/java/com/diffplug/spotless/scala/ScalaFmtStep.java",
+      "to": "lib/src/main/java/com/diffplug/spotless/FileSignature.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "line 30: `import com.diffplug.spotless.FileSignature;` used at lines 106, 110, 116 (target exists with matching package/type)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "lib/src/main/java/com/diffplug/spotless/npm/PrettierFormatterStep.java",
+      "to": "lib/src/main/java/com/diffplug/spotless/Provisioner.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "line 34: `import com.diffplug.spotless.Provisioner;` used at lines 53, 61 (target exists with matching package/type)"
+    },
+    {
+      "repo": "spotless",
+      "language": "java",
+      "from": "plugin-gradle/src/test/java/com/diffplug/gradle/spotless/PaddedCellTaskTest.java",
+      "to": "testlib/src/main/java/com/diffplug/spotless/TestProvisioner.java",
+      "edgeKind": "java-import",
+      "verdict": "TP",
+      "evidence": "line 40: `import com.diffplug.spotless.TestProvisioner;` used at line 45: `Project project = TestProvisioner.gradleProject(rootFolder());` (test -> testlib/src/main; target exists with matching package/type)"
+    }
+  ]
+}

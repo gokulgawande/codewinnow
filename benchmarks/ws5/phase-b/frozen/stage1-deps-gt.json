@@ -1,0 +1,779 @@
+{
+  "schemaVersion": "1.0",
+  "stage": 1,
+  "frozenBeforeCodeWinnowRun": true,
+  "files": [
+    {
+      "repo": "unstorage",
+      "language": "typescript",
+      "sourceFile": "src/storage.ts",
+      "expectedEdges": [
+        {
+          "to": "src/types.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L2-12: import type { Storage, Driver, GetItemOptions, GetItemType, WatchCallback, Unwatch, StorageValue, WatchEvent, TransactionOptions } from \"./types.ts\";"
+        },
+        {
+          "to": "src/drivers/memory.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L13: import memory from \"./drivers/memory.ts\";"
+        },
+        {
+          "to": "src/_utils.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L14-23: import { asyncCall, BASE64_PREFIX, deserializeRaw, serializeRaw, stringify, toBlob, toBytes, toStream } from \"./_utils.ts\";"
+        },
+        {
+          "to": "src/utils.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L24-31: import { normalizeKey, normalizeBaseKey, hasDotSegment, joinKeys, filterKeyByDepth, filterKeyByBase } from \"./utils.ts\";"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "destr",
+          "reason": "npm package (L1)"
+        }
+      ]
+    },
+    {
+      "repo": "unstorage",
+      "language": "typescript",
+      "sourceFile": "src/server.ts",
+      "expectedEdges": [
+        {
+          "to": "src/types.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L1: import type { Storage, TransactionOptions, StorageMeta } from \"./types.ts\";"
+        },
+        {
+          "to": "src/_utils.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L2: import { stringify } from \"./_utils.ts\";"
+        },
+        {
+          "to": "src/utils.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L3: import { normalizeKey, normalizeBaseKey, hasDotSegment } from \"./utils.ts\";"
+        }
+      ],
+      "excludedOrOutOfScope": []
+    },
+    {
+      "repo": "unstorage",
+      "language": "typescript",
+      "sourceFile": "src/drivers/fs.ts",
+      "expectedEdges": [
+        {
+          "to": "src/drivers/utils/index.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L4-11: import { createError, createRequiredError, type DriverFactory, importLib, type LibImport, type DriverDependencies } from \"./utils/index.ts\";"
+        },
+        {
+          "to": "src/drivers/utils/node-fs.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L12-20: import { readFile, writeFile, readdirRecursive, rmRecursive, unlink, ensuredir, isTmpFile } from \"./utils/node-fs.ts\";"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "node:fs",
+          "reason": "Node.js builtin (L1)"
+        },
+        {
+          "ref": "node:path",
+          "reason": "Node.js builtin (L2)"
+        },
+        {
+          "ref": "chokidar",
+          "reason": "npm package (L3 type import, L47 typeof import(\"chokidar\"), L153 dynamic importLib helper)"
+        }
+      ]
+    },
+    {
+      "repo": "unstorage",
+      "language": "typescript",
+      "sourceFile": "test/storage.test.ts",
+      "expectedEdges": [
+        {
+          "to": "src/index.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L3: import { createStorage, snapshot, restoreSnapshot, prefixStorage } from \"../src/index.ts\";"
+        },
+        {
+          "to": "src/drivers/memory.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L4: import memory from \"../src/drivers/memory.ts\";"
+        },
+        {
+          "to": "src/drivers/fs.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L5: import fs from \"../src/drivers/fs.ts\";"
+        },
+        {
+          "to": "src/_utils.ts",
+          "edgeKind": "ts-relative",
+          "evidence": "L6: import { serializeRaw } from \"../src/_utils.ts\";"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "vitest",
+          "reason": "npm package (L1)"
+        },
+        {
+          "ref": "node:path",
+          "reason": "Node.js builtin (L2)"
+        }
+      ]
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "sourceFile": "src/click/core.py",
+      "expectedEdges": [
+        {
+          "to": "src/click/__init__.py",
+          "edgeKind": "py-import",
+          "evidence": "L26: from . import types"
+        },
+        {
+          "to": "src/click/types.py",
+          "edgeKind": "py-import",
+          "evidence": "L26: from . import types"
+        },
+        {
+          "to": "src/click/_base_utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L27: from ._base_utils import _split_opt"
+        },
+        {
+          "to": "src/click/_utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L28-29: from ._utils import FLAG_NEEDS_VALUE; from ._utils import UNSET"
+        },
+        {
+          "to": "src/click/exceptions.py",
+          "edgeKind": "py-import",
+          "evidence": "L30-40: from .exceptions import Abort, BadArgumentUsage, BadOptionUsage, BadParameter, ClickException, Exit, MissingParameter, NoArgsIsHelpError, NoSuchCommand, NoSuchOption, UsageError"
+        },
+        {
+          "to": "src/click/formatting.py",
+          "edgeKind": "py-import",
+          "evidence": "L41-42: from .formatting import HelpFormatter; from .formatting import join_options"
+        },
+        {
+          "to": "src/click/globals.py",
+          "edgeKind": "py-import",
+          "evidence": "L43-44: from .globals import pop_context; from .globals import push_context"
+        },
+        {
+          "to": "src/click/termui.py",
+          "edgeKind": "py-import",
+          "evidence": "L45-47: from .termui import confirm; from .termui import prompt; from .termui import style"
+        },
+        {
+          "to": "src/click/utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L48-52: from .utils import _detect_program_name, _expand_args, _make_default_short_help, _PacifyFlushWrapper, echo"
+        },
+        {
+          "to": "src/click/shell_completion.py",
+          "edgeKind": "py-import",
+          "evidence": "L55 (if t.TYPE_CHECKING): from .shell_completion import CompletionItem; L1875/L2543/L3484: from click.shell_completion import CompletionItem; L2093: from .shell_completion import shell_complete"
+        },
+        {
+          "to": "src/click/decorators.py",
+          "edgeKind": "py-import",
+          "evidence": "L1239: from .decorators import help_option; L2270: from .decorators import command; L2319: from .decorators import group"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "__future__ import (L1)"
+        },
+        {
+          "ref": "collections.abc, enum, errno, inspect, os, sys, typing, abc, collections, contextlib, dataclasses, functools, gettext, itertools, types",
+          "reason": "Python stdlib imports (L3-24)"
+        },
+        {
+          "ref": "warnings",
+          "reason": "Python stdlib import (L1146, L2776, L2787, L2946, L2982, L3075, L3876)"
+        },
+        {
+          "ref": "keyword",
+          "reason": "Python stdlib import (L2937)"
+        }
+      ]
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "sourceFile": "src/click/types.py",
+      "expectedEdges": [
+        {
+          "to": "src/click/_compat.py",
+          "edgeKind": "py-import",
+          "evidence": "L15-16: from ._compat import _get_argv_encoding; from ._compat import open_stream"
+        },
+        {
+          "to": "src/click/exceptions.py",
+          "edgeKind": "py-import",
+          "evidence": "L17: from .exceptions import BadParameter"
+        },
+        {
+          "to": "src/click/utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L18-20: from .utils import _LazyFile; from .utils import _safecall; from .utils import format_filename"
+        },
+        {
+          "to": "src/click/core.py",
+          "edgeKind": "py-import",
+          "evidence": "L25-26 (if t.TYPE_CHECKING): from .core import Context; from .core import Parameter"
+        },
+        {
+          "to": "src/click/shell_completion.py",
+          "edgeKind": "py-import",
+          "evidence": "L27 (if t.TYPE_CHECKING): from .shell_completion import CompletionItem; L488/L1012/L1219: from click.shell_completion import CompletionItem"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "__future__ import (L1)"
+        },
+        {
+          "ref": "abc, collections.abc, enum, os, stat, sys, typing, uuid, datetime, gettext",
+          "reason": "Python stdlib imports (L3-13)"
+        },
+        {
+          "ref": "typing_extensions",
+          "reason": "third-party package (L23, inside if t.TYPE_CHECKING)"
+        },
+        {
+          "ref": "operator",
+          "reason": "Python stdlib import (L640)"
+        }
+      ]
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "sourceFile": "src/click/testing.py",
+      "expectedEdges": [
+        {
+          "to": "src/click/__init__.py",
+          "edgeKind": "py-import",
+          "evidence": "L14-17: from . import _compat, formatting, termui, utils"
+        },
+        {
+          "to": "src/click/_compat.py",
+          "edgeKind": "py-import",
+          "evidence": "L14: from . import _compat; L18: from ._compat import _find_binary_reader"
+        },
+        {
+          "to": "src/click/formatting.py",
+          "edgeKind": "py-import",
+          "evidence": "L15: from . import formatting"
+        },
+        {
+          "to": "src/click/termui.py",
+          "edgeKind": "py-import",
+          "evidence": "L16: from . import termui"
+        },
+        {
+          "to": "src/click/utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L17: from . import utils"
+        },
+        {
+          "to": "src/click/core.py",
+          "edgeKind": "py-import",
+          "evidence": "L23 (if t.TYPE_CHECKING): from .core import Command"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "__future__ import (L1)"
+        },
+        {
+          "ref": "collections.abc, contextlib, io, os, pdb, shlex, sys, tempfile, typing, types",
+          "reason": "Python stdlib imports (L3-12)"
+        },
+        {
+          "ref": "_typeshed",
+          "reason": "third-party/typeshed stub module (L21, inside if t.TYPE_CHECKING)"
+        }
+      ]
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "sourceFile": "tests/test_basic.py",
+      "expectedEdges": [
+        {
+          "to": "src/click/__init__.py",
+          "edgeKind": "py-import",
+          "evidence": "L8: import click"
+        },
+        {
+          "to": "src/click/_utils.py",
+          "edgeKind": "py-import",
+          "evidence": "L9: from click._utils import UNSET"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "__future__",
+          "reason": "__future__ import (L1)"
+        },
+        {
+          "ref": "enum, os",
+          "reason": "Python stdlib imports (L3-4)"
+        },
+        {
+          "ref": "pytest",
+          "reason": "third-party package (L6)"
+        },
+        {
+          "ref": "importlib.metadata",
+          "reason": "Python stdlib import (L884, L912, L939)"
+        }
+      ]
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "sourceFile": "awaitility/src/main/java/org/awaitility/core/ConditionAwaiter.java",
+      "expectedEdges": [
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/FailFastCondition.java",
+          "edgeKind": "java-import",
+          "evidence": "L19: import org.awaitility.core.FailFastCondition.CallableFailFastCondition; L20: import org.awaitility.core.FailFastCondition.CallableFailFastCondition.FailFastAssertion;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/classpath/ClassPathResolver.java",
+          "edgeKind": "java-import",
+          "evidence": "L32: import static org.awaitility.classpath.ClassPathResolver.existInCP;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/TemporalDuration.java",
+          "edgeKind": "java-import",
+          "evidence": "L33: import static org.awaitility.core.TemporalDuration.formatAsString;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/Uninterruptibles.java",
+          "edgeKind": "java-import",
+          "evidence": "L34: import static org.awaitility.core.Uninterruptibles.getUninterruptibly; L35: import static org.awaitility.core.Uninterruptibles.sleepUninterruptibly;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/CheckedExceptionRethrower.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L199: CheckedExceptionRethrower.safeRethrow(e);"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationHandler.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L73: public <T> void await(final ConditionEvaluationHandler<T> conditionEvaluationHandler)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationResult.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L100: ConditionEvaluationResult lastResult = null;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluator.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L39: private final ConditionEvaluator conditionEvaluator;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionSettings.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L41: private final ConditionSettings conditionSettings;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionTimeoutException.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L74: final ConditionTimeoutException timeout = tryAwait(conditionEvaluationHandler);"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/DeadlockException.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L177: cause = new DeadlockException(threadIds);"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/FailFastCondition.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L209: FailFastCondition failFastCondition = conditionSettings.getFailFastCondition();"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/OriginalDefaultUncaughtExceptionHandler.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L57: OriginalDefaultUncaughtExceptionHandler.set(Thread.getDefaultUncaughtExceptionHandler());"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/TerminalFailureException.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L235: private static TerminalFailureException newTerminalFailureException(...)"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "java.lang.Thread.UncaughtExceptionHandler, java.time.*, java.util.concurrent.*, java.util.function.Supplier",
+          "reason": "JDK imports (L22-31)"
+        },
+        {
+          "ref": "TimeoutMessage, ConditionPoller",
+          "reason": "own nested types (L276, L345)"
+        },
+        {
+          "ref": "org.awaitility.core.ConditionSettings",
+          "reason": "Javadoc {@link} reference (L47); covered as same-package type ref via L41"
+        }
+      ]
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "sourceFile": "awaitility/src/main/java/org/awaitility/core/ConditionFactory.java",
+      "expectedEdges": [
+        {
+          "to": "awaitility/src/main/java/org/awaitility/constraint/AtMostWaitConstraint.java",
+          "edgeKind": "java-import",
+          "evidence": "L18: import org.awaitility.constraint.AtMostWaitConstraint;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/constraint/WaitConstraint.java",
+          "edgeKind": "java-import",
+          "evidence": "L19: import org.awaitility.constraint.WaitConstraint;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/FailFastCondition.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.FailFastCondition.CallableFailFastCondition; L21: import org.awaitility.core.FailFastCondition.CallableFailFastCondition.FailFastAssertion;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/pollinterval/FixedPollInterval.java",
+          "edgeKind": "java-import",
+          "evidence": "L22: import org.awaitility.pollinterval.FixedPollInterval;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/pollinterval/PollInterval.java",
+          "edgeKind": "java-import",
+          "evidence": "L23: import org.awaitility.pollinterval.PollInterval;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ForeverDuration.java",
+          "edgeKind": "java-import",
+          "evidence": "L39: import static org.awaitility.core.ForeverDuration.isForever;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/TemporalDuration.java",
+          "edgeKind": "java-import",
+          "evidence": "L40: import static org.awaitility.core.TemporalDuration.formatAsString;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/AssertionCondition.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L918: until(new AssertionCondition(assertion, generateConditionSettings()));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/AwaitResult.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L1388: public AwaitResult<Boolean> untilOrTimeout(Callable<Boolean> conditionEvaluator)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/CallableCondition.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L1363: until(new CallableCondition(conditionEvaluator, generateConditionSettings()));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/CallableHamcrestCondition.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L836: return until(new CallableHamcrestCondition<>(supplier, matcher, generateConditionSettings()));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/CheckedExceptionRethrower.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L1050: CheckedExceptionRethrower.safeRethrow(throwable);"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/Condition.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L1525: private <T> T until(Condition<T> condition)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationListener.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L69: ConditionEvaluationListener conditionEvaluationListener"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationLogger.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L113: return new ConditionFactory(settings.withConditionEvaluationListener(new ConditionEvaluationLogger()));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionFactorySettings.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L52: private final ConditionFactorySettings settings;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionSettings.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L1466: ConditionSettings generateConditionSettings()"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/DurationFactory.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L244: return during(DurationFactory.of(timeout, unit));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ExceptionIgnorer.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L68: boolean catchUncaughtExceptions, ExceptionIgnorer exceptionsIgnorer,"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ExecutorLifecycle.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L69: ExecutorLifecycle executorLifecycle"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/FailFastCondition.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L69: final FailFastCondition failFastCondition"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/HamcrestExceptionIgnorer.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L521: return new ConditionFactory(settings.withExceptionsIgnorer(new HamcrestExceptionIgnorer(matcher)));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/InternalExecutorServiceFactory.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L636: ExecutorLifecycle.withNormalCleanupBehavior(() -> InternalExecutorServiceFactory.sameThreadExecutorService())"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/PredicateExceptionIgnorer.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L470: new PredicateExceptionIgnorer(e -> exceptionType.isAssignableFrom(e.getClass()))));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ThrowingRunnable.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L741: public ConditionFactory failFast(final ThrowingRunnable failFastAssertion)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/TimeoutEvent.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L161: public ConditionFactory onTimeout(Consumer<? super TimeoutEvent> timeoutCallback)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/UntilThrownCondition.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L981: return until(new UntilThrownCondition<>(callable, true, callable, exceptionType, false, generateConditionSettings()));"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "org.hamcrest.Description, org.hamcrest.Matcher, org.hamcrest.TypeSafeMatcher, org.hamcrest.Matchers.anyOf, org.hamcrest.Matchers.is",
+          "reason": "external library (hamcrest) (L24-26, L41-42)"
+        },
+        {
+          "ref": "java.time.Duration, java.util.concurrent.*, java.util.function.*",
+          "reason": "JDK imports (L28-37)"
+        },
+        {
+          "ref": "org.awaitility.Awaitility, org.awaitility.core.ConditionTimeoutException",
+          "reason": "Javadoc-only references (not referenced in code)"
+        }
+      ]
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "sourceFile": "awaitility/src/main/java/org/awaitility/Awaitility.java",
+      "expectedEdges": [
+        {
+          "to": "awaitility/src/main/java/org/awaitility/constraint/AtMostWaitConstraint.java",
+          "edgeKind": "java-import",
+          "evidence": "L18: import org.awaitility.constraint.AtMostWaitConstraint;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/constraint/WaitConstraint.java",
+          "edgeKind": "java-import",
+          "evidence": "L19: import org.awaitility.constraint.WaitConstraint;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationListener.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L186: private static volatile ConditionEvaluationListener defaultConditionEvaluationListener = null;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationLogger.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L583: setLoggingListener(new ConditionEvaluationLogger(logPrinter));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionFactory.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L337: public static ConditionFactory await()"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/DurationFactory.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L441: defaultPollInterval = new FixedPollInterval(DurationFactory.of(pollInterval, unit));"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ExceptionIgnorer.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L181: private static volatile ExceptionIgnorer defaultExceptionIgnorer = ..."
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ExecutorLifecycle.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L191: private static volatile ExecutorLifecycle defaultExecutorLifecycle = null;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/FailFastCondition.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; L21: import org.awaitility.core.FailFastCondition.CallableFailFastCondition; L22: import org.awaitility.core.FailFastCondition.CallableFailFastCondition.FailFastAssertion; (also referenced at L196)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/FieldSupplierBuilder.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L660: public static FieldSupplierBuilder fieldIn(Object object)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/HamcrestExceptionIgnorer.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L249: defaultExceptionIgnorer = new HamcrestExceptionIgnorer(matcher);"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/InternalExecutorServiceFactory.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L269: InternalExecutorServiceFactory..."
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/PredicateExceptionIgnorer.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L181: new PredicateExceptionIgnorer(...)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ThrowingRunnable.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.core.*; referenced at L617: public static void setDefaultFailFastCondition(ThrowingRunnable defaultFailFastAssertion)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/pollinterval/FixedPollInterval.java",
+          "edgeKind": "java-import",
+          "evidence": "L23: import org.awaitility.pollinterval.FixedPollInterval;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/pollinterval/PollInterval.java",
+          "edgeKind": "java-import",
+          "evidence": "L24: import org.awaitility.pollinterval.PollInterval;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/Durations.java",
+          "edgeKind": "java-import",
+          "evidence": "L38: import static org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS; L39: import static org.awaitility.Durations.TEN_SECONDS;"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "org.hamcrest.Matcher",
+          "reason": "external library (hamcrest) (L25)"
+        },
+        {
+          "ref": "java.time.*, java.util.concurrent.*, java.util.function.*",
+          "reason": "JDK imports (L27-36)"
+        },
+        {
+          "ref": "org.awaitility.core.* (unreferenced types)",
+          "reason": "wildcard package import only resolves referenced types"
+        },
+        {
+          "ref": "org.awaitility.Awaitility, org.awaitility.Awaitlity, org.awaitility.Durations, org.awaitility.core",
+          "reason": "Javadoc-only references (L91-98)"
+        }
+      ]
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "sourceFile": "awaitility/src/test/java/org/awaitility/core/ConditionFactorySettingsTest.java",
+      "expectedEdges": [
+        {
+          "to": "awaitility/src/main/java/org/awaitility/Awaitility.java",
+          "edgeKind": "java-import",
+          "evidence": "L18: import org.awaitility.Awaitility; L36: import static org.awaitility.Awaitility.await; L37: import static org.awaitility.Awaitility.waitAtMost;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/constraint/AtMostWaitConstraint.java",
+          "edgeKind": "java-import",
+          "evidence": "L19: import org.awaitility.constraint.AtMostWaitConstraint;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/constraint/IntervalWaitConstraint.java",
+          "edgeKind": "java-import",
+          "evidence": "L20: import org.awaitility.constraint.IntervalWaitConstraint;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/constraint/WaitConstraint.java",
+          "edgeKind": "java-import",
+          "evidence": "L21: import org.awaitility.constraint.WaitConstraint;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/pollinterval/FixedPollInterval.java",
+          "edgeKind": "java-import",
+          "evidence": "L22: import org.awaitility.pollinterval.FixedPollInterval;"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationLogger.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L234: .conditionEvaluationListener(new ConditionEvaluationLogger())"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionFactory.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L106: ConditionFactory conditionFactory = new ConditionFactory(...)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/ConditionFactorySettings.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L257: ConditionFactorySettings defaults = await().getSettings();"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/PredicateExceptionIgnorer.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L107: new PredicateExceptionIgnorer(...)"
+        },
+        {
+          "to": "awaitility/src/main/java/org/awaitility/core/TimeoutEvent.java",
+          "edgeKind": "java-same-package",
+          "evidence": "L223: Consumer<TimeoutEvent> timeoutCallback = event -> {"
+        }
+      ],
+      "excludedOrOutOfScope": [
+        {
+          "ref": "org.junit.After, org.junit.Test, org.junit.Assert.*",
+          "reason": "external library (junit) (L23-24, L38-42)"
+        },
+        {
+          "ref": "java.io.*, java.nio.file.Paths, java.time.Duration, java.util.*, java.util.concurrent.TimeUnit.*, java.util.function.Consumer",
+          "reason": "JDK imports (L26-35)"
+        },
+        {
+          "ref": "SystemPropertyScenario",
+          "reason": "own nested class (L308)"
+        },
+        {
+          "ref": "{@link Awaitility}",
+          "reason": "Javadoc reference (L305); Awaitility is already imported at L18/L36-37"
+        }
+      ]
+    }
+  ]
+}

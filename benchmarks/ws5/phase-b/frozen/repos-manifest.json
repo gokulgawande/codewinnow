@@ -1,0 +1,88 @@
+{
+  "protocolPath": "docs/ws5-phase-b-protocol.md",
+  "codewinnowFrozenMainSha": "4c2deea71320c76a79b34d33e4502bd6900a8056",
+  "algorithmVersion": "1.4.0",
+  "schemaVersion": "1.2.0",
+  "frozenBeforeAnyStage1Run": true,
+  "rejectedCandidatesNote": "ben-manes/caffeine (117MB git history), openzipkin/zipkin (77MB), kysely-org/kysely (62MB), ajv-validator/ajv (48MB), mockito/mockito (50MB) skipped in favor of cleaner, smaller working trees under 15MB and <1400 files.",
+  "repositories": [
+    {
+      "stage": 1,
+      "slot": "ts-1",
+      "language": "ts-js",
+      "name": "unjs/unstorage",
+      "url": "https://github.com/unjs/unstorage",
+      "license": "MIT",
+      "commitSha": "5781aae96f7f34820a99e447df29ceead97e9210",
+      "localPath": "/tmp/cw-ws5-eval/repos/unstorage",
+      "totalFiles": 150,
+      "sizeMb": 2,
+      "layout": "Multi-driver TypeScript library with barrel re-exports and tests"
+    },
+    {
+      "stage": 1,
+      "slot": "py-1",
+      "language": "python",
+      "name": "pallets/click",
+      "url": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "commitSha": "fb0a8e1a6283e5267478120a6cc0a01909fff3b0",
+      "localPath": "/tmp/cw-ws5-eval/repos/click",
+      "totalFiles": 234,
+      "sizeMb": 3,
+      "layout": "src/click/ Python package layout with pytest suite"
+    },
+    {
+      "stage": 1,
+      "slot": "java-1",
+      "language": "java",
+      "name": "awaitility/awaitility",
+      "url": "https://github.com/awaitility/awaitility",
+      "license": "Apache-2.0",
+      "commitSha": "5f0be7eab3a1993e265823407f3ca632313498dc",
+      "localPath": "/tmp/cw-ws5-eval/repos/awaitility",
+      "totalFiles": 178,
+      "sizeMb": 2,
+      "layout": "Multi-module Maven Java (7 sub-modules)"
+    },
+    {
+      "stage": 2,
+      "slot": "ts-2",
+      "language": "ts-js",
+      "name": "honojs/hono",
+      "url": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "commitSha": "120a57190e7193187a0e8e40dba08894acedb98c",
+      "localPath": "/tmp/cw-ws5-eval/repos/hono",
+      "totalFiles": 562,
+      "sizeMb": 8,
+      "layout": "Medium TypeScript web framework with adapters, middleware, helpers, and tests"
+    },
+    {
+      "stage": 2,
+      "slot": "py-2",
+      "language": "python",
+      "name": "Kludex/starlette",
+      "url": "https://github.com/Kludex/starlette",
+      "license": "BSD-3-Clause",
+      "commitSha": "a82d6354056b4a4e6454d95868677077b7fbb60d",
+      "localPath": "/tmp/cw-ws5-eval/repos/starlette",
+      "totalFiles": 154,
+      "sizeMb": 5,
+      "layout": "Flat starlette/ ASGI framework layout with pytest suite"
+    },
+    {
+      "stage": 2,
+      "slot": "java-2",
+      "language": "java",
+      "name": "diffplug/spotless",
+      "url": "https://github.com/diffplug/spotless",
+      "license": "Apache-2.0",
+      "commitSha": "f33e49e42aed469fffd75d8890707d4a2371901f",
+      "localPath": "/tmp/cw-ws5-eval/repos/spotless",
+      "totalFiles": 1386,
+      "sizeMb": 11,
+      "layout": "Multi-module Gradle Java (lib, lib-extra, plugin-gradle, plugin-maven, testlib, build-logic)"
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "stage": 1,
+  "sampleSize": 24,
+  "method": "deterministic sha256 sort, 8 edges/repo outside audited source files",
+  "edges": [
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/cloudflare-kv-http.test.ts",
+      "to": "src/drivers/cloudflare-kv-http.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/deno-kv.fixture.ts",
+      "to": "src/server.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/db0.test.ts",
+      "to": "src/drivers/db0.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "src/drivers/localstorage.ts",
+      "to": "src/drivers/utils/index.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/localstorage.test.ts",
+      "to": "src/drivers/localstorage.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "src/drivers/planetscale.ts",
+      "to": "src/drivers/utils/index.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/drivers/utils.ts",
+      "to": "src/index.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "unstorage",
+      "language": "ts-js",
+      "from": "test/driver-dependencies.test.ts",
+      "to": "src/_drivers.ts",
+      "edgeKind": "ts-relative"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/unit/test_utils/test_open_file.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/test_shell_completion.py",
+      "to": "src/click/shell_completion.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "src/click/shell_completion.py",
+      "to": "src/click/core.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/unit/test_shell_completion/test_shell_complete.py",
+      "to": "src/click/core.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "src/click/_termui_impl.py",
+      "to": "src/click/_compat.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "examples/colors/colors.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/unit/test_types/test_FuncParamType.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "click",
+      "language": "python",
+      "from": "tests/typing/typing_path.py",
+      "to": "src/click/__init__.py",
+      "edgeKind": "py-import"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/core/DuringTimeoutTest.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/StartEvaluationEvent.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationListener.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/TimeoutEvent.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/UsingFieldSupplierTest.java",
+      "to": "awaitility/src/test/java/org/awaitility/classes/FakeRepositoryWithAnnotation.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationHandler.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/StartEvaluationEvent.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/AwaitilityReturnValuesTest.java",
+      "to": "awaitility/src/test/java/org/awaitility/classes/FakeRepository.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/test/java/org/awaitility/CombinedTimeoutFeaturesTest.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/TimeoutEvent.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/reflect/WhiteboxImpl.java",
+      "to": "awaitility/src/main/java/org/awaitility/reflect/FieldNameMatcherStrategy.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "repo": "awaitility",
+      "language": "java",
+      "from": "awaitility/src/main/java/org/awaitility/core/CallableCondition.java",
+      "to": "awaitility/src/main/java/org/awaitility/core/ConditionEvaluationHandler.java",
+      "edgeKind": "java-same-package"
+    }
+  ]
+}
