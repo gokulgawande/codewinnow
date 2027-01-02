@@ -201,9 +201,10 @@ export async function getFiles(
     ? customIgnorePatterns
     : (ignoreAuditCollector?.ruleInputs?.map(r => r.pattern) ?? []);
 
-  // Initialize directory-aware hierarchical ignore engine
+  // Initialize directory-aware hierarchical ignore engine using realRoot so
+  // symlinked repository root directories resolve consistently with glob.
   const ignoreEngine = new HierarchicalIgnore(
-    absoluteRoot,
+    realRoot,
     DEFAULT_IGNORE_PATTERNS,
     effectiveCustomPatterns,
     respectGitignore
@@ -301,9 +302,9 @@ export async function getFiles(
     ? immutablePatterns
     : [...DEFAULT_IGNORE_PATTERNS, ...expandedPositiveCustom];
 
-  // Find candidate files using glob
+  // Find candidate files using glob rooted at realRoot (keeps follow: false for internal symlinks)
   const files = await glob('**/*', {
-    cwd: absoluteRoot,
+    cwd: realRoot,
     nodir: true,
     dot: true,
     absolute: false,
@@ -362,7 +363,7 @@ export async function getFiles(
       continue;
     }
 
-    const fullPath = path.join(absoluteRoot, file);
+    const fullPath = path.join(realRoot, file);
 
     // 4. Resolve realpath for symlink traversal & output/manifest exclusion
     let realPath: string;
@@ -464,7 +465,11 @@ export async function getFiles(
     };
   }
 
-  return validatedFiles.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  return validatedFiles.sort((a, b) => {
+    if (a.relativePath < b.relativePath) return -1;
+    if (a.relativePath > b.relativePath) return 1;
+    return 0;
+  });
 }
 
 /**

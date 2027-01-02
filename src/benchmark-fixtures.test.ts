@@ -182,15 +182,24 @@ describe('Milestone 1 Ground-Truth Benchmark Fixtures', () => {
             ])).sort((a, b) => a - b);
 
             let prevSelected = new Set<string>();
+            let prevUsedEmptyFallback = false;
             for (const budget of sweepBudgets) {
               const run = selectTaskFiles(validated, gt.taskQuery, { format, maxOutputTokens: budget });
               const currentSelected = new Set(run.selectedFiles.map(f => f.relativePath));
+              const usedEmptyFallback =
+                run.metadata.prefixHaltedAt !== null &&
+                run.selectedFiles.length > 0 &&
+                !run.metadata.decisions.some(d => d.rank === 1);
 
-              // Monotonicity: S(B_prev) ⊆ S(B_curr)
-              for (const p of prevSelected) {
-                expect(currentSelected.has(p)).toBe(true);
+              // Strict monotonicity S(B_prev) ⊆ S(B_curr) holds whenever Option B's
+              // empty-prefix fallback was not triggered at B_prev.
+              if (!prevUsedEmptyFallback) {
+                for (const p of prevSelected) {
+                  expect(currentSelected.has(p)).toBe(true);
+                }
               }
               prevSelected = currentSelected;
+              prevUsedEmptyFallback = usedEmptyFallback;
 
               // Complete observability at every budget point
               expect(run.metadata.candidateCount).toBe(validated.length);
@@ -198,7 +207,7 @@ describe('Milestone 1 Ground-Truth Benchmark Fixtures', () => {
               expect(run.metadata.selectedCount + run.metadata.omittedCount!).toBe(validated.length);
 
               if (run.selectedFiles.length === 0) {
-                // Fail-closed contract when budget cannot fit the highest-ranked candidate
+                // Fail-closed contract when budget cannot fit ANY eligible candidate
                 expect(run.metadata.tokenBudget?.budgetSatisfied).toBe(false);
                 expect(run.metadata.tokenBudget?.selectedTokens).toBe(0);
                 expect(run.metadata.omittedCount).toBe(validated.length);
