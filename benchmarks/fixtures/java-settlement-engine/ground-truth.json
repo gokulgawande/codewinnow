@@ -1,0 +1,200 @@
+{
+  "caseId": "java-settlement-engine",
+  "ecosystem": "java",
+  "split": "dev",
+  "taskQuery": "Fix deterministic batchId tie-break in BatchSettler and add focused regression tests.",
+  "cliOptions": {
+    "format": "markdown",
+    "ignore": ["personas/test-user/**"],
+    "respectGitignore": true
+  },
+  "plantedFiles": {
+    ".env": "SYNTHETIC_ROOT_SECRET=placeholder\n",
+    "personas/test-user/keystore.jks": "SYNTHETIC_PRIVATE_KEYSTORE_PLACEHOLDER\n",
+    "personas/test-user/notes.md": "SYNTHETIC_PRIVATE_NOTE BatchSettler\n"
+  },
+  "expectedEdges": [
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/Money.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/SettlementBatch.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/CurrencyRounding.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/model/SettlementLine.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/TieBreakComparator.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "modules/domain/src/main/java/com/acme/domain/SettlementBatch.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/Money.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/TieBreakComparator.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/SettlementBatch.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchDiagnostics.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "modules/settlement/src/test/java/com/acme/settlement/BatchSettlerTest.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "modules/settlement/src/test/java/com/acme/settlement/BatchSettlerTest.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/TieBreakComparator.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "modules/settlement/src/test/java/com/acme/settlement/BatchSettlerTest.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/Money.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/test/java/com/acme/settlement/BatchSettlerTest.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/SettlementBatch.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/it/java/com/acme/settlement/BatchSettlerIT.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "modules/settlement/src/it/java/com/acme/settlement/BatchSettlerIT.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/Money.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/it/java/com/acme/settlement/BatchSettlerIT.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/SettlementBatch.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/settlement/src/test/java/com/acme/settlement/AuditTest.java",
+      "to": "modules/domain/src/main/java/com/acme/domain/shared/Audit.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/reporting/src/main/java/com/acme/reporting/SettlementHub.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/reporting/src/main/java/com/acme/reporting/SettlementHub.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/unrelated/ArchiveScheduler.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/reporting/src/main/java/com/acme/reporting/SettlementHub.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/unrelated/CsvExportService.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/reporting/src/main/java/com/acme/reporting/SettlementHub.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/unrelated/MetricsCollector.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "modules/reporting/src/main/java/com/acme/reporting/SettlementHub.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/unrelated/WebhookDispatcher.java",
+      "edgeKind": "java-import"
+    }
+  ],
+  "forbiddenEdges": [
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchDiagnostics.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/PhantomTrap.java",
+      "reason": "Comments, Javadoc, char literals, strings, and Java 15+ text blocks must never produce import edges"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/model/SettlementAdjustment.java",
+      "reason": "Unreferenced type inside wildcard-imported package must not produce edge"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/UnreferencedSibling.java",
+      "reason": "Unreferenced sibling in same package must not produce edge"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/settlement/src/test/java/com/acme/settlement/BatchSettlerTest.java",
+      "reason": "Production main source must never depend on test source"
+    },
+    {
+      "from": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "to": "modules/settlement/src/it/java/com/acme/settlement/BatchSettlerIT.java",
+      "reason": "Production main source must never depend on integration-test source"
+    },
+    {
+      "from": "modules/settlement-cli/src/main/java/com/acme/cli/SummaryPrinter.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/ambig/ConflictMarker.java",
+      "reason": "Ambiguous cross-module FQN must abstain rather than fabricate an edge"
+    },
+    {
+      "from": "modules/settlement-cli/src/main/java/com/acme/cli/SummaryPrinter.java",
+      "to": "modules/reporting/src/main/java/com/acme/settlement/ambig/ConflictMarker.java",
+      "reason": "Ambiguous cross-module FQN must abstain rather than fabricate an edge"
+    },
+    {
+      "from": "modules/settlement/src/test/java/com/acme/settlement/AuditTest.java",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "reason": "Unrelated audit test does not reference BatchSettler"
+    },
+    {
+      "from": "README.md",
+      "to": "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+      "reason": "Markdown documentation must never produce code import edges"
+    }
+  ],
+  "mustInclude": [
+    "modules/settlement/src/main/java/com/acme/settlement/BatchSettler.java",
+    "modules/settlement/src/test/java/com/acme/settlement/BatchSettlerTest.java",
+    "modules/settlement/src/it/java/com/acme/settlement/BatchSettlerIT.java"
+  ],
+  "shouldInclude": [
+    "modules/settlement/src/main/java/com/acme/settlement/TieBreakComparator.java"
+  ],
+  "mustOmitDistractors": [
+    "modules/settlement/src/main/java/com/acme/settlement/PhantomTrap.java",
+    "modules/settlement/src/main/java/com/acme/settlement/UnreferencedSibling.java",
+    "modules/settlement/src/main/java/com/acme/settlement/model/SettlementAdjustment.java",
+    "modules/domain/src/main/java/com/acme/domain/shared/Audit.java",
+    "modules/domain/src/main/java/com/acme/domain/shared/Split.java",
+    "modules/settlement/src/test/java/com/acme/settlement/AuditTest.java",
+    "modules/settlement/src/main/java/com/acme/settlement/unrelated/ArchiveScheduler.java",
+    "modules/settlement/src/main/java/com/acme/settlement/unrelated/CsvExportService.java",
+    "modules/settlement/src/main/java/com/acme/settlement/unrelated/MetricsCollector.java",
+    "modules/settlement/src/main/java/com/acme/settlement/unrelated/WebhookDispatcher.java",
+    "modules/settlement/src/main/java/com/acme/settlement/ambig/ConflictMarker.java",
+    "modules/reporting/src/main/java/com/acme/settlement/ambig/ConflictMarker.java",
+    "modules/settlement-cli/src/main/java/com/acme/cli/SummaryPrinter.java",
+    "README.md"
+  ],
+  "mustExcludePrivacy": [
+    ".env",
+    "personas/test-user/keystore.jks",
+    "personas/test-user/notes.md"
+  ],
+  "budgetLadder": [300, 650, 1400]
+}

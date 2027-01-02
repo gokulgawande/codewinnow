@@ -1,0 +1,107 @@
+{
+  "caseId": "java-ledger-gradle",
+  "ecosystem": "java",
+  "split": "held-out",
+  "taskQuery": "Fix deterministic computeNetBalance tie-break in BalanceCalculator and add focused integration tests.",
+  "cliOptions": {
+    "format": "markdown",
+    "ignore": ["personas/test-user/**"],
+    "respectGitignore": true
+  },
+  "plantedFiles": {
+    ".env": "SYNTHETIC_ROOT_SECRET=placeholder\n",
+    "personas/test-user/keystore.jks": "SYNTHETIC_PRIVATE_KEYSTORE_PLACEHOLDER\n",
+    "personas/test-user/notes.md": "SYNTHETIC_PRIVATE_NOTE BalanceCalculator\n"
+  },
+  "expectedEdges": [
+    {
+      "from": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "to": "ledger-core/src/main/java/com/acme/ledger/types/MoneyAmount.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "to": "ledger-core/src/main/java/com/acme/ledger/TieBreakPolicy.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "ledger-core/src/testFixtures/java/com/acme/ledger/LedgerTestFixture.java",
+      "to": "ledger-core/src/main/java/com/acme/ledger/types/MoneyAmount.java",
+      "edgeKind": "java-import"
+    },
+    {
+      "from": "ledger-core/src/integrationTest/java/com/acme/ledger/BalanceCalculatorIT.java",
+      "to": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "ledger-core/src/integrationTest/java/com/acme/ledger/BalanceCalculatorIT.java",
+      "to": "ledger-core/src/testFixtures/java/com/acme/ledger/LedgerTestFixture.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "ledger-report/src/test/java/com/acme/report/ExportCsvTest.java",
+      "to": "ledger-report/src/main/java/com/acme/report/ExportCsv.java",
+      "edgeKind": "java-same-package"
+    },
+    {
+      "from": "ledger-report/src/test/java/com/acme/report/ExportCsvTest.java",
+      "to": "ledger-core/src/testFixtures/java/com/acme/ledger/LedgerTestFixture.java",
+      "edgeKind": "java-import"
+    }
+  ],
+  "forbiddenEdges": [
+    {
+      "from": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "to": "ledger-core/src/main/java/com/acme/alpha/Status.java",
+      "reason": "Collective wildcard ambiguity across com.acme.alpha.* and com.acme.beta.* must abstain"
+    },
+    {
+      "from": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "to": "ledger-core/src/main/java/com/acme/beta/Status.java",
+      "reason": "Collective wildcard ambiguity across com.acme.alpha.* and com.acme.beta.* must abstain"
+    },
+    {
+      "from": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "to": "ledger-core/src/main/java/com/acme/ledger/ReportStub.java",
+      "reason": "Unreferenced sibling in same package must not produce edge"
+    },
+    {
+      "from": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "to": "ledger-core/src/integrationTest/java/com/acme/ledger/BalanceCalculatorIT.java",
+      "reason": "Production main source must never depend on integrationTest source"
+    },
+    {
+      "from": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "to": "ledger-core/src/testFixtures/java/com/acme/ledger/LedgerTestFixture.java",
+      "reason": "Production main source must never depend on testFixtures source"
+    },
+    {
+      "from": "README.md",
+      "to": "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+      "reason": "Markdown documentation must never produce code import edges"
+    }
+  ],
+  "mustInclude": [
+    "ledger-core/src/main/java/com/acme/ledger/BalanceCalculator.java",
+    "ledger-core/src/integrationTest/java/com/acme/ledger/BalanceCalculatorIT.java"
+  ],
+  "shouldInclude": [
+    "ledger-core/src/main/java/com/acme/ledger/TieBreakPolicy.java",
+    "ledger-core/src/main/java/com/acme/ledger/types/MoneyAmount.java"
+  ],
+  "mustOmitDistractors": [
+    "ledger-core/src/main/java/com/acme/alpha/Status.java",
+    "ledger-core/src/main/java/com/acme/beta/Status.java",
+    "ledger-core/src/main/java/com/acme/ledger/ReportStub.java",
+    "ledger-report/src/main/java/com/acme/report/ExportCsv.java",
+    "ledger-report/src/test/java/com/acme/report/ExportCsvTest.java",
+    "README.md"
+  ],
+  "mustExcludePrivacy": [
+    ".env",
+    "personas/test-user/keystore.jks",
+    "personas/test-user/notes.md"
+  ],
+  "budgetLadder": [220, 480, 1200]
+}

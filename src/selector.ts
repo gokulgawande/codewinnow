@@ -18,9 +18,16 @@ import { formatSingleFile, generateOutput } from './processor.js';
 import {
   LocalDependencyGraph,
   PythonImportRef,
+  JavaCompilationUnit,
+  JavaImportRef,
+  JavaSourceRoot,
   buildLocalDependencyGraph,
+  discoverJavaSourceRoots,
+  isJavaTestFile,
   makeEdgeKey,
+  parseJavaCompilationUnit,
   parsePythonImports,
+  stripJavaCommentsAndLiterals,
   stripPythonCommentsAndStrings,
 } from './graph/index.js';
 
@@ -35,8 +42,19 @@ export type {
   RelationshipKind,
   LocalDependencyGraph,
   PythonImportRef,
+  JavaCompilationUnit,
+  JavaImportRef,
+  JavaSourceRoot,
 };
-export { buildLocalDependencyGraph, parsePythonImports, stripPythonCommentsAndStrings };
+export {
+  buildLocalDependencyGraph,
+  discoverJavaSourceRoots,
+  isJavaTestFile,
+  parseJavaCompilationUnit,
+  parsePythonImports,
+  stripJavaCommentsAndLiterals,
+  stripPythonCommentsAndStrings,
+};
 
 /**
  * Locale-independent code-unit path comparator for reproducible cross-platform ordering.
@@ -63,7 +81,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.2.0';
+export const ALGORITHM_VERSION = '1.3.0';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -133,7 +151,7 @@ export const DECAY_TEST_IMPORTER_WITH_INTENT = 0.65;
 
 /** Recognized source/config code extensions eligible for graph admission and code-level scoring */
 export const CODE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py',
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py', '.java',
 ]);
 
 /** Meta-terms describing test intent that should not inflate unrelated test files on their own */
@@ -394,10 +412,15 @@ function sharesModuleStem(testPath: string, prodPath: string): boolean {
   const cleanStem = (filePath: string): string[] => {
     const base = path.posix.basename(filePath.replace(/\\/g, '/'));
     const noExt = base.replace(/\.(?:[a-z0-9]+)$/i, '');
-    const stripped = noExt
+    let stripped = noExt
       .replace(/\.(?:test|spec)$/i, '')
       .replace(/^test_/i, '')
       .replace(/_test$/i, '');
+    if (base.endsWith('.java') && isJavaTestFile(filePath)) {
+      stripped = stripped
+        .replace(/(?:IntegrationTests?|Tests?|TestCase|ITCase|IT)$/, '')
+        .replace(/^Test(?=[A-Z])/, '');
+    }
     return splitIdentifier(stripped).filter(
       tok => tok.length >= 3 && !TEST_INTENT_META_TERMS.has(tok) && !STOP_WORDS.has(tok)
     );
@@ -413,7 +436,9 @@ function getEdgeKind(graph: LocalDependencyGraph, fromPath: string, toPath: stri
   const recorded = graph.edgeKinds?.get(makeEdgeKey(fromPath, toPath));
   if (recorded) return recorded;
   const ext = path.posix.extname(fromPath.replace(/\\/g, '/')).toLowerCase();
-  return ext === '.py' ? 'py-import' : 'ts-relative';
+  if (ext === '.py') return 'py-import';
+  if (ext === '.java') return 'java-import';
+  return 'ts-relative';
 }
 
 function recordDependencyEdge(
@@ -434,6 +459,9 @@ function recordDependencyEdge(
  * Determines whether a relative path represents a test or spec file.
  */
 export function isTestFile(relativePath: string): boolean {
+  if (relativePath.endsWith('.java')) {
+    return isJavaTestFile(relativePath);
+  }
   const normalized = relativePath.replace(/\\/g, '/').toLowerCase();
   return (
     normalized.includes('.test.') ||
@@ -524,7 +552,7 @@ function scoreLexicalFile(
       matchedTerms.add(term);
 
       // Declaration statement match bonus
-      const declRegex = new RegExp(`(?:class|interface|type|function|def|const|let|var|export)\\s+[\\w]*${term}[\\w]*`, 'i');
+      const declRegex = new RegExp(`(?:class|interface|enum|record|type|function|def|const|let|var|export)\\s+[\\w]*${term}[\\w]*`, 'i');
       if (declRegex.test(file.content)) {
         baseNonBodyScore += WEIGHT_DECLARATION * idf;
         matchedDeclaration = true;

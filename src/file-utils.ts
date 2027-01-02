@@ -42,6 +42,8 @@ const DEFAULT_IGNORE_PATTERNS = [
   'node_modules/**',
   'dist/**',
   'build/**',
+  '**/target/**',
+  '**/.gradle/**',
   'package-lock.json',
   'yarn.lock',
   'pnpm-lock.yaml',

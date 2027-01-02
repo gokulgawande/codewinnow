@@ -53,7 +53,12 @@ describe('Milestone 1 Ground-Truth Benchmark Fixtures', () => {
   addFormats(ajv);
   const validateManifest = ajv.compile(schema);
 
-  const fixtureNames = ['ts-ledger-reconciler', 'py-fulfillment-allocator'];
+  const fixtureNames = [
+    'ts-ledger-reconciler',
+    'py-fulfillment-allocator',
+    'java-settlement-engine',
+    'java-ledger-gradle',
+  ];
 
   for (const fixtureName of fixtureNames) {
     describe(`Fixture: ${fixtureName}`, () => {
