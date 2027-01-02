@@ -11,7 +11,7 @@ import { TOKENIZER_ENCODING, getEffectiveInputCostPerMillion, getModelPricing } 
 import { generateOutput } from './processor.js';
 
 export const MANIFEST_SCHEMA_VERSION = '1.2.0';
-export const TOOL_VERSION = '0.2.0';
+export const TOOL_VERSION = '0.3.0';
 
 export interface ManifestSchema {
   $schema: string;

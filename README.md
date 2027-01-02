@@ -8,13 +8,13 @@
 
 *Give your coding agent the context it needs. Keep a record of exactly what it received.*
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg?style=flat-square)](https://opensource.org/licenses/Apache-2.0)
 [![Node.js Version](https://img.shields.io/badge/Node.js-%3E%3D22-brightgreen?style=flat-square)](https://nodejs.org/)
-[![Release: 0.2.0 Public Preview](https://img.shields.io/badge/Release-0.2.0%20Public%20Preview-blue.svg?style=flat-square)](https://github.com/gokulgawande/codewinnow)
+[![Release: 0.3.0 Public Preview](https://img.shields.io/badge/Release-0.3.0%20Public%20Preview-blue.svg?style=flat-square)](https://github.com/gokulgawande/codewinnow)
 
 </div>
 
-> **Public Preview (`0.2.0` on npm; `main` at `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`):** CodeWinnow is a public preview, not a `1.0.0` release. CLI flags, manifest fields, and selection heuristics may evolve before `1.0.0`. Held-out dependency-audit and budgeted selection evaluations have run (see [Section 10](#10-roadmap-evaluation-results-limitations--contributing), [`docs/ws5-phase-b-report.md`](docs/ws5-phase-b-report.md), and [`benchmarks/sql-slice-1/REPORT.md`](benchmarks/sql-slice-1/REPORT.md)); `--task` selection remains heuristic, with mixed budgeted graph-selection results. See [`CHANGELOG.md`](CHANGELOG.md) for release history.
+> **Public Preview (`0.3.0`; `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`):** CodeWinnow is a public preview, not a `1.0.0` release. CLI flags, manifest fields, and selection heuristics may evolve before `1.0.0`. Held-out dependency-audit and budgeted selection evaluations have run (see [Section 10](#10-roadmap-evaluation-results-limitations--contributing), [`docs/ws5-phase-b-report.md`](docs/ws5-phase-b-report.md), and [`benchmarks/sql-slice-1/REPORT.md`](benchmarks/sql-slice-1/REPORT.md)); `--task` selection remains heuristic, with mixed budgeted graph-selection results. See [`CHANGELOG.md`](CHANGELOG.md) for release history.
 
 ---
 
@@ -286,7 +286,7 @@ Manifests record relative paths, byte counts, `cl100k_base` token counts, SHA-25
 
 Several strong open-source tools exist for packing repositories for LLMs. The comparison below is **as of 2026-12-01** based on official documentation for [Repomix](https://repomix.com/guide/), [Gitingest](https://github.com/coderamp-labs/gitingest), and [Code2Prompt](https://code2prompt.dev/docs/):
 
-| Capability | **CodeWinnow (`0.2.0` Preview)** | **[Repomix](https://repomix.com/guide/)** | **[Gitingest](https://github.com/coderamp-labs/gitingest)** | **[Code2Prompt](https://code2prompt.dev/docs/)** |
+| Capability | **CodeWinnow (`0.3.0` Preview)** | **[Repomix](https://repomix.com/guide/)** | **[Gitingest](https://github.com/coderamp-labs/gitingest)** | **[Code2Prompt](https://code2prompt.dev/docs/)** |
 | :--- | :--- | :--- | :--- | :--- |
 | **Runtime / Install** | Node.js (`>=22`), `npx codewinnow` | Node.js, `npx repomix` | Python (`pip` / `pipx`) & web service | Rust CLI, Python SDK, MCP server |
 | **Primary Scope** | Local-first deterministic packing & audit manifests | Local & remote GitHub repo packing, Tree-sitter `--compress`, MCP | Local & remote GitHub URLs into `digest.txt` | Fast Rust ingestion, Handlebars templates, Git diffs/logs |
@@ -360,7 +360,7 @@ npx codewinnow . --ignore "personas/test-user/**,clients/acme/**,internal/**" --
 ## 8. Supported Node.js Versions & Dependencies
 
 * **Supported Runtime:** Node.js 22 or newer (`>=22`, ESM).
-* **CodeWinnow License:** MIT — see [`LICENSE`](LICENSE).
+* **CodeWinnow License:** Apache-2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) (versions prior to `0.3.0` remain under the MIT License).
 * **Third-Party Dependency Licenses:** Production dependencies are installed externally by npm/pnpm (not bundled into `dist/index.mjs` or `dist/cli.mjs`) under `MIT`, `BlueOak-1.0.0`, and `ISC`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the complete 29-package inventory and upstream links (including the Blue Oak Model License 1.0.0).
 
 ---
@@ -399,7 +399,7 @@ Options:
 
 ## 10. Roadmap, Evaluation Results, Limitations & Contributing
 
-* **Current versions on `main` (unreleased ahead of `0.3.0`):** `package.json: "0.2.0"`, `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`. See [`CHANGELOG.md`](CHANGELOG.md) for release history.
+* **Current versions (`0.3.0`):** `package.json: "0.3.0"`, `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`. See [`CHANGELOG.md`](CHANGELOG.md) for release history.
   * In `codewinnow@0.1.0`, `--task` import-graph expansion supported relative TypeScript/JavaScript imports only (`schemaVersion: "1.0.0"`, `algorithmVersion: "1.0.0"`).
   * In `codewinnow@0.2.0` (`schemaVersion: "1.1.0"`, `algorithmVersion: "1.1.0"`), `--task` selection added static Python (`.py`) import-graph expansion alongside TypeScript/JavaScript.
 * **Language dependency-graph support & held-out evidence (exact scope):**

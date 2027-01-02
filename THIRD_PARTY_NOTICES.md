@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-CodeWinnow (`codewinnow`) is distributed under the **MIT License** (see [`LICENSE`](LICENSE)).
+CodeWinnow (`codewinnow`) is distributed under the **Apache License, Version 2.0** starting with version `0.3.0` (versions prior to `0.3.0` remain under the MIT License; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
 
 CodeWinnow's runtime dependencies are installed externally by npm/pnpm from the npm registry and are **not** bundled into the compiled `dist/index.mjs` or `dist/cli.mjs` artifacts. The table below records the resolved production dependency tree for the `codewinnow@0.3.0` release line, their SPDX license identifiers, and upstream repository/license references.
 
