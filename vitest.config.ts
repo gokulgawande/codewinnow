@@ -7,6 +7,7 @@ export default defineConfig({
       provider: 'v8',
       exclude: [
         'src/index.ts',
+        'src/cli.mts',
         'dist/**',
         'node_modules/**',
         '*.config.ts',

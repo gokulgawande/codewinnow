@@ -63,7 +63,23 @@ git clone https://github.com/gokulgawande/codewinnow.git
 cd codewinnow
 pnpm install --frozen-lockfile
 pnpm run build
-node dist/index.mjs --help
+node dist/cli.mjs --help
+```
+
+### Programmatic / Library Usage
+
+CodeWinnow exports a side-effect-free ESM library entrypoint (`dist/index.mjs` + `dist/index.d.mts`) separate from the CLI binary (`dist/cli.mjs`), so importing `'codewinnow'` never invokes CLI argument parsing:
+
+```ts
+import { getFiles, selectTaskFiles, ALGORITHM_VERSION } from 'codewinnow';
+
+const files = await getFiles('./my-repo');
+const result = selectTaskFiles(files, 'Add auth middleware', {
+  maxOutputTokens: 8000,
+  format: 'markdown',
+});
+
+console.log(ALGORITHM_VERSION, result.selectedFiles.map((f) => f.relativePath));
 ```
 
 ---
@@ -342,7 +358,7 @@ npx codewinnow . --ignore "personas/test-user/**,clients/acme/**,internal/**" --
 
 * **Supported Runtime:** Node.js 22 or newer (`>=22`, ESM).
 * **CodeWinnow License:** MIT — see [`LICENSE`](LICENSE).
-* **Third-Party Dependency Licenses:** Production dependencies are installed externally by npm/pnpm (not bundled into `dist/index.mjs`) under `MIT`, `BlueOak-1.0.0`, and `ISC`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the complete 29-package inventory and upstream links (including the Blue Oak Model License 1.0.0).
+* **Third-Party Dependency Licenses:** Production dependencies are installed externally by npm/pnpm (not bundled into `dist/index.mjs` or `dist/cli.mjs`) under `MIT`, `BlueOak-1.0.0`, and `ISC`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the complete 29-package inventory and upstream links (including the Blue Oak Model License 1.0.0).
 
 ---
 
@@ -386,7 +402,8 @@ Options:
     * **TypeScript / JavaScript:** Static relative `import`/`export`/`require` resolution across `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.json`, and `index.*` files, with 2-hop outgoing/incoming expansion.
     * **Python (`.py`):** Static parsing (without executing code) of `import pkg.mod`, `import pkg.mod as alias`, comma-separated imports, `from pkg.mod import Name`, relative `.` / `..` imports, backslash-continued and parenthesized multiline imports, and `__init__.py` / namespace-package layouts. Strips comments, single/double/triple-quoted strings, adjacent keyword/string literals, format specifiers (`:=#`), and common PEP 701 nested f-strings (best-effort; see deferred limitations below). Resolves absolute imports unambiguously across repository root and `src/` (if present), with 2-hop outgoing/incoming expansion.
     * **Other languages:** Files with other extensions remain eligible for lexical matching when scored as text, but do not have language-specific import-graph parsing.
-  * **Unreleased (`main` — Python Reliability Slice 1, `algorithmVersion: "1.3.1"`):** Not in published `codewinnow@0.2.0`. Adds `()`/`[]`/`{}` depth tracking for line continuation and `;` splitting, bare `\r` line-ending handling, CPython package-over-module precedence (`pkg/__init__.py` before `pkg.py`), `conftest.py` test classification, and default ignores pruning `**/.venv/**`, `**/venv/**` (re-include via `!**/venv/**` if a project has a package named `venv`; `env/` is intentionally *not* ignored by default to avoid hiding config packages), `**/__pycache__/**`, `**/.pytest_cache/**`, `**/.mypy_cache/**`, `**/.ruff_cache/**`, `**/*.egg-info/**`, `**/.tox/**`, `**/.nox/**`, and `**/htmlcov/**`. Discovers roots from repository root, top-level/nested `src/` (case-insensitive; first non-excluded `src` wins), and `pyproject.toml`/`setup.py`/`setup.cfg` directories that directly contain a `.py` file or non-`src` package subdir with `__init__.py` (excluding non-production trees such as `test(s)`, `__tests__`, `example(s)`, `fixture(s)`, `vendor`, `third_party`, `sample(s)`, and `doc(s)`). Absolute imports prefer the importer's enclosing package root before falling back to a unique cross-package match (a layout-based heuristic not verified against declared dependencies), abstaining on ties among equally-local candidates. **Known deferred limitations:** PEP 701 f-string edge-case desync (e.g., `f"{foo(\"x\")}"` can swallow a subsequent `import`, **P-H7**), dynamic `__import__()` / `importlib.import_module()`, runtime `sys.path` edits, wildcard `*` re-exports, one-line suites (`def f(): import x`) and full Unicode identifiers (**P-H8**), speculative submodule edge emission and missing parent `__init__.py` edges on dotted imports (**P-H4**), relative-import package-depth validation (**P-H5**), full PEP 420 namespace-package synthesis, descriptor roots requiring `__init__.py`, uppercase `.PY` import targets, `doc(s)`/`sample(s)`/`vendor` exclusion overbreadth, hybrid flat+`src` duplicate-module abstention, test-named packages hosting import roots, nesting deeper than `MAX_FSTRING_DEPTH` (`32`), and malformed/unclosed string syntax.
+  * **Unreleased (`main` — WS6 P-H2 / `DEF-LIB-IMPORT` closed):** Split the side-effect-free library entrypoint (`dist/index.mjs` + `dist/index.d.mts`, mapped via `package.json` `exports`) from the CLI binary (`dist/cli.mjs`, `bin.codewinnow`), moved `program.parse()` inside `runCli()`, and guarded CLI execution with `realpathSync` direct-execution matching so importing `'codewinnow'` never parses `process.argv`, prints, or exits.
+  * **Unreleased (`main` — Python Reliability Slice 1, `algorithmVersion: "1.3.1"`):** Not in published `codewinnow@0.2.0`. Adds `()`/`[]`/`{}` depth tracking for line continuation and `;` splitting, bare `\r` line-ending handling, CPython package-over-module precedence (`pkg/__init__.py` before `pkg.py`), `conftest.py` test classification, and default ignores pruning `**/.venv/**`, `**/venv/**` (re-include via `!**/venv/**` if a project has a package named `venv`; `env/` is intentionally *not* ignored by default to avoid hiding config packages), `**/__pycache__/**`, `**/.pytest_cache/**`, `**/.mypy_cache/**`, `**/.ruff_cache/**`, `**/*.egg-info/**`, `**/.tox/**`, `**/.nox/**`, and `**/htmlcov/**`. Discovers roots from repository root, top-level/nested `src/` (case-insensitive; first non-excluded `src` wins), and `pyproject.toml`/`setup.py`/`setup.cfg` directories that directly contain a `.py` file or non-`src` package subdir with `__init__.py` (excluding non-production trees such as `test(s)`, `__tests__`, `example(s)`, `fixture(s)`, `vendor`, `third_party`, `sample(s)`, and `doc(s)`). Absolute imports prefer the importer's enclosing package root before falling back to a unique cross-package match (a layout-based heuristic not verified against declared dependencies), abstaining on ties among equally-local candidates. **Known deferred limitations (open after P-H2):** PEP 701 f-string edge-case desync (e.g., `f"{foo(\"x\")}"` can swallow a subsequent `import`, **P-H7**), dynamic `__import__()` / `importlib.import_module()`, runtime `sys.path` edits, wildcard `*` re-exports, one-line suites (`def f(): import x`) and full Unicode identifiers (**P-H8**), speculative submodule edge emission and missing parent `__init__.py` edges on dotted imports (**P-H4**), relative-import package-depth validation (**P-H5**), full PEP 420 namespace-package synthesis, descriptor roots requiring `__init__.py`, uppercase `.PY` import targets, `doc(s)`/`sample(s)`/`vendor` exclusion overbreadth, hybrid flat+`src` duplicate-module abstention, test-named packages hosting import roots, nesting deeper than `MAX_FSTRING_DEPTH` (`32`), and malformed/unclosed string syntax. *(Note: WS6 **P-H2** / `DEF-LIB-IMPORT` library-vs-CLI packaging split is closed above; remaining deferred items **P-H4–P-H8** remain open.)*
 * **General limitations:**
   * `--task` selection is heuristic and experimental; no benchmark-validated guarantee of downstream coding-agent task success is made.
   * Token estimation uses `cl100k_base` (proxy for non-`cl100k_base` models).
