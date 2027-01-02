@@ -764,7 +764,9 @@ describe('Task-Aware Selector Unit Tests', () => {
 
       const graph = buildLocalDependencyGraph(files);
       expect(Array.from(graph.imports.get('src/domain/consumer.py')!).sort()).toEqual([
+        'src/application/__init__.py',
         'src/application/service.py',
+        'src/domain/__init__.py',
         'src/domain/sibling.py',
       ]);
     });
@@ -1297,6 +1299,71 @@ describe('Task-Aware Selector Unit Tests', () => {
         ?? result.metadata.omissions?.find(o => o.path === 'tests/migrate_data.test.ts');
       expect(migrateTest).toBeDefined();
       expect(migrateTest!.relationshipKind).toBe('incidental-test');
+    });
+
+    it('P-H4: excludes __init__.py targets from out-degree normalization without stripping their boost', () => {
+      const makePy = (relativePath: string, content: string): ValidatedFile => ({
+        relativePath,
+        content,
+        bytes: Buffer.byteLength(content, 'utf-8'),
+        redacted: false,
+      });
+
+      const task = 'Fix calculate_quota overflow logic';
+
+      // Baseline: same corpus size & doc contents so TF-IDF lexical score is identical,
+      // but seed imports a single module directly (out-degree = 1) with no __init__.py targets.
+      const baselineFiles = [
+        makePy('pkg/pad_a.py', ''),
+        makePy('pkg/sub/pad_b.py', ''),
+        makePy('pkg/sub/helper.py', 'def compute_value():\n    return 1\n'),
+        makePy('pkg/core/runner.py', 'from ..sub.helper import compute_value\ndef calculate_quota():\n    return compute_value()\n'),
+      ];
+      const baselineRes = selectTaskFiles(baselineFiles, task);
+      const baselineRunner = baselineRes.metadata.decisions.find(d => d.path === 'pkg/core/runner.py');
+      const baselineHelper =
+        baselineRes.metadata.decisions.find(d => d.path === 'pkg/sub/helper.py') ??
+        baselineRes.metadata.omissions?.find(o => o.path === 'pkg/sub/helper.py');
+
+      // Nested package: seed imports the same single module plus two parent __init__.py edges
+      const nestedFiles = [
+        makePy('pkg/__init__.py', ''),
+        makePy('pkg/sub/__init__.py', ''),
+        makePy('pkg/sub/helper.py', 'def compute_value():\n    return 1\n'),
+        makePy('pkg/core/runner.py', 'from ..sub.helper import compute_value\ndef calculate_quota():\n    return compute_value()\n'),
+      ];
+      const nestedRes = selectTaskFiles(nestedFiles, task);
+      const nestedRunner = nestedRes.metadata.decisions.find(d => d.path === 'pkg/core/runner.py');
+      const nestedHelper =
+        nestedRes.metadata.decisions.find(d => d.path === 'pkg/sub/helper.py') ??
+        nestedRes.metadata.omissions?.find(o => o.path === 'pkg/sub/helper.py');
+      const nestedPkgInit =
+        nestedRes.metadata.decisions.find(d => d.path === 'pkg/__init__.py') ??
+        nestedRes.metadata.omissions?.find(o => o.path === 'pkg/__init__.py');
+
+      expect(baselineRunner).toBeDefined();
+      expect(nestedRunner).toBeDefined();
+      expect(nestedRunner!.lexicalScore).toBe(baselineRunner!.lexicalScore);
+      expect(baselineHelper).toBeDefined();
+      expect(nestedHelper).toBeDefined();
+      // Module boost must match single-module baseline (un-diluted by parent __init__.py edges)
+      expect(nestedHelper!.graphBoost).toBe(baselineHelper!.graphBoost);
+      // __init__.py targets still receive graph boost
+      expect(nestedPkgInit).toBeDefined();
+      expect(nestedPkgInit!.graphBoost).toBeGreaterThan(0);
+
+      // All-__init__.py imports keep out-degree floor of 1 (no division by zero / NaN)
+      const initOnlyFiles = [
+        makePy('solo/__init__.py', 'MARKER = 1\n'),
+        makePy('solo/entry.py', 'from . import MARKER\ndef calculate_quota():\n    return MARKER\n'),
+      ];
+      const initOnlyRes = selectTaskFiles(initOnlyFiles, task);
+      const soloInit =
+        initOnlyRes.metadata.decisions.find(d => d.path === 'solo/__init__.py') ??
+        initOnlyRes.metadata.omissions?.find(o => o.path === 'solo/__init__.py');
+      expect(soloInit).toBeDefined();
+      expect(Number.isFinite(soloInit!.graphBoost)).toBe(true);
+      expect(soloInit!.graphBoost).toBeGreaterThan(0);
     });
   });
 });

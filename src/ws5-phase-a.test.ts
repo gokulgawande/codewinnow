@@ -122,8 +122,8 @@ describe('WS5 Phase A — DEF-5, DEF-4, DEF-3, DEF-2, Guards & Graph-Off Ablatio
     expect(rstEntry?.relationshipKind).toBe('documentation');
   });
 
-  it('DEF-3: rankingStrategy arms compare sqrt-density vs qroot-density cleanly and default to algorithmVersion 1.4.0', () => {
-    expect(ALGORITHM_VERSION).toBe('1.4.0');
+  it('DEF-3: rankingStrategy arms compare sqrt-density vs qroot-density cleanly and default to algorithmVersion 1.4.1', () => {
+    expect(ALGORITHM_VERSION).toBe('1.4.1');
     const files: ValidatedFile[] = [
       makeFile(
         'src/retry_impl.ts',
@@ -148,7 +148,7 @@ describe('WS5 Phase A — DEF-5, DEF-4, DEF-3, DEF-2, Guards & Graph-Off Ablatio
     const evQ = qroot.metadata.decisions.find(d => d.path === 'src/retry_event.ts')!;
     const implS = sqrt.metadata.decisions.find(d => d.path === 'src/retry_impl.ts')!;
     const evS = sqrt.metadata.decisions.find(d => d.path === 'src/retry_event.ts')!;
-    expect(qroot.metadata.algorithmVersion).toBe('1.4.0');
+    expect(qroot.metadata.algorithmVersion).toBe('1.4.1');
     // Unconditional: qroot gives strictly higher relative density ratio to large core file than sqrt
     expect(implQ.utilityDensity! / evQ.utilityDensity!).toBeGreaterThan(
       implS.utilityDensity! / evS.utilityDensity!
