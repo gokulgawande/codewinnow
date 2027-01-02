@@ -2012,7 +2012,7 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0 vs 1.2.0)',
       expect(validateNew(invalidManifest)).toBe(false);
     }
 
-    // Generated manifests emit schemaVersion 1.2.0 and algorithmVersion 1.3.0
+    // Generated manifests emit schemaVersion 1.2.0 and algorithmVersion 1.3.1
     const generated = buildManifest({
       result: processFull(
         [{ path: 'src/a.ts', content: 'export const a = 1;\n', tokens: 6, bytes: 20, sha256: 'd'.repeat(64) }],
@@ -2030,7 +2030,7 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0 vs 1.2.0)',
     expect(validateNew(generated)).toBe(true);
   });
 
-  it('enforces version consistency across package.json, manifest tool.version, schemaVersion 1.2.0, and algorithmVersion 1.3.0', () => {
+  it('enforces version consistency across package.json, manifest tool.version, schemaVersion 1.2.0, and algorithmVersion 1.3.1', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'));
     expect(pkg.version).toBe('0.2.0');
 
@@ -2053,7 +2053,7 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0 vs 1.2.0)',
       [{ relativePath: 'src/a.ts', content: 'export const alphaToken = 1;\n', bytes: 28, redacted: false }],
       'update alphaToken'
     );
-    expect(sel.metadata.algorithmVersion).toBe('1.3.0');
+    expect(sel.metadata.algorithmVersion).toBe('1.3.1');
   });
 
   it('satisfies the 10-check Privacy Test Matrix including zero-traversal hashed rule auditing', async () => {

@@ -469,7 +469,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
       const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
       expect(manifest.selection).toBeDefined();
       expect(manifest.selection.selectionMode).toBe('task-aware');
-      expect(manifest.selection.algorithmVersion).toBe('1.3.0');
+      expect(manifest.selection.algorithmVersion).toBe('1.3.1');
       expect(manifest.selection.taskQueryHash).toMatch(/^[a-f0-9]{64}$/);
       expect(manifest.selection.candidateCount).toBeGreaterThanOrEqual(3);
       expect(manifest.selection.selectedCount).toBeGreaterThan(0);

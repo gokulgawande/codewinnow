@@ -99,7 +99,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.3.0';
+export const ALGORITHM_VERSION = '1.3.1';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -501,7 +501,7 @@ export function isTestFile(relativePath: string): boolean {
   }
   return (
     matchesGenericTestConvention ||
-    /(?:^|\/)(?:test_[^/]+\.py|[^/]+_test\.py)$/.test(normalized)
+    /(?:^|\/)(?:test_[^/]+\.py|[^/]+_test\.py|conftest\.py)$/.test(normalized)
   );
 }
 
