@@ -4,14 +4,14 @@
 **Versions:** `algorithmVersion: "1.4.0"`, `schemaVersion: "1.2.0"`, `package.json: "0.2.0"`  
 **Protocol:** [docs/ws5-phase-b-protocol.md](ws5-phase-b-protocol.md)  
 **CodeWinnow repository modifications during Phase B:** **None** (`git status` clean, HEAD unchanged at `4c2deea71320`)  
-**Total exact selector evaluations:** **720 calls** (`360` Stage 1 + `360` Stage 2, zero approximations)  
+**Total exact selector evaluations:** **720 scored calls** (`360` Stage 1 + `360` Stage 2, zero approximations) **+ 12 determinism calls** (`6` Stage 1 + `6` Stage 2: reversed input order and symlinked root at `8K`)  
 **Runtime environment:** Node.js `v22.23.5`, Linux VM, external evaluation harness at `/tmp/cw-ws5-eval/scripts/run_stage.mjs`
 
 ---
 
 ## 1. Executive Summary
 
-WS5 Phase B executed the pre-registered two-stage held-out evaluation across **6 previously unseen public repositories** (2 per language: TypeScript/JS, Python, Java; **2,561 validated files**, **4,158 local dependency edges**, **24 realistic engineering tasks**, **24 blind dependency-audit files / 194 unique expected edges**, and **48 independent out-of-sample edges**). All 6 repositories and all 4 blind ground-truth JSONs were **SHA-pinned and hash-frozen prior to any Stage 1 CodeWinnow run**.
+WS5 Phase B executed the pre-registered two-stage held-out evaluation across **6 previously unseen public repositories** (2 per language: TypeScript/JS, Python, Java; **2,583 validated files** [`141 + 227 + 175 + 524 + 146 + 1,370`], **4,158 local dependency edges**, **24 realistic engineering tasks**, **24 blind dependency-audit files / 194 unique expected edges**, and **48 independent out-of-sample edges**). All 6 repositories and all 4 blind ground-truth JSONs were **SHA-pinned and hash-frozen prior to any Stage 1 CodeWinnow run** *(recorded/attested via `freeze-hashes.json`; timestamps consistent with stage result generation)*.
 
 ### Key Findings (No Cherry-Picking)
 
@@ -34,13 +34,13 @@ WS5 Phase B executed the pre-registered two-stage held-out evaluation across **6
 4. **`best-fit` packing showed a clean, zero-loss positive trend across all 24 unseen tasks (not yet crossing `+0.05` under `qroot-density`):**
    - `best_fit_qroot` vs. `default`: Stage 1 `+0.0250` (`1W/11T/0L`), Stage 2 `+0.0382` (`3W/9T/0L`), pooled descriptive **`+0.0316` (`4W/20T/0L`, `Δd̄ = +0.0174`)**.
    - Under `log-density`: Stage 1 `+0.0604` (`4W/8T/0L`), Stage 2 `+0.0521` (`4W/8T/0L`), pooled descriptive **`+0.0562` (`8W/16T/0L`, `Δd̄ = +0.0208`)**.
-   - **Empty-output failure rate** (returning 0 files when ≥1 eligible whole file fits): **0 / 96 (0.0%)** across all 24 tasks × 4 budgeted tiers. The 3 empty outputs (`click-t3 @ 2K/4K`, `click-t4 @ 2K`) were also empty under `best-fit` because zero eligible monolithic Python files fit in budget.
+   - **Empty-output failure rate** (returning 0 files when ≥1 ranked eligible whole file fits): **0 / 96 (0.0%)** across all 24 tasks × 4 budgeted tiers. The 3 empty outputs (`click-t3 @ 2K/4K`, `click-t4 @ 2K`) were also empty under `best-fit` because zero ranked eligible monolithic Python files fit in budget.
 
 ---
 
 ## 2. Upfront Freeze Provenance & Repository Profiles
 
-All 6 repositories were cloned under `/tmp/cw-ws5-eval/repos/`, SHA-pinned, and independently audited **before any Stage 1 CodeWinnow run executed**.
+All 6 repositories were cloned under `/tmp/cw-ws5-eval/repos/`, SHA-pinned, and independently audited **before any Stage 1 CodeWinnow run executed** *(recorded/attested prior to execution; timestamps consistent between `freeze-hashes.json` and `stage{1,2}-results.json`)*.
 
 | Stage | Slot | Repository | Upstream SHA | License | Validated Files | Size | Edges | Layout |
 | :---: | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -194,6 +194,40 @@ Fresh read-only `research` subagents audited 8 deterministically SHA-256-sampled
 All Phase B evaluation artifacts are preserved in this branch under `benchmarks/ws5/phase-b/` (originally captured externally under `/tmp/cw-ws5-eval/`):
 - `benchmarks/ws5/phase-b/frozen/repos-manifest.json`, `freeze-hashes.json`, `stage{1,2}-{deps,tasks}-gt.json`
 - `benchmarks/ws5/phase-b/run-stage.mjs` (parameterized with `--cw-root` and `--eval-root`)
-- `benchmarks/ws5/phase-b/results/stage{1,2}-results.json` (full per-task/per-arm scores & decisions)
+- `benchmarks/ws5/phase-b/results/stage{1,2}-results.json` (full per-task/per-arm scores & decisions; 60 entries/arm/stage: 48 budgeted + 12 `unbudgeted`)
 - `benchmarks/ws5/phase-b/results/stage{1,2}-provenance.jsonl` (720 sidecar provenance rows matching `docs/ws5-phase-b-protocol.md` §6)
 - `benchmarks/ws5/phase-b/results/stage{1,2}-oos-sample.json` & `stage{1,2}-oos-audit.json`
+
+### Exact Reproduction Procedure
+
+> Do **not** modify any file under `benchmarks/ws5/phase-b/frozen/` or `benchmarks/ws5/phase-b/run-stage.mjs`; the harness verifies all SHA-256 hashes and the detached CodeWinnow commit SHA before running.
+
+```bash
+# 1. Recreate external eval layout and copy frozen inputs
+EVAL_ROOT=/tmp/cw-ws5-eval
+CW_CHECKOUT=/tmp/cw-ws5-codewinnow
+mkdir -p "$EVAL_ROOT/repos" "$EVAL_ROOT/frozen" "$EVAL_ROOT/results"
+cp benchmarks/ws5/phase-b/frozen/* "$EVAL_ROOT/frozen/"
+
+# 2. Create a detached checkout of the frozen baseline commit (4c2deea)
+git worktree add --detach "$CW_CHECKOUT" 4c2deea71320c76a79b34d33e4502bd6900a8056
+
+# 3. Clone all 6 repositories into repos/<slug> at their pinned SHAs
+clone_pinned() {
+  local url="$1" slug="$2" sha="$3"
+  git clone --no-checkout "$url" "$EVAL_ROOT/repos/$slug"
+  git -C "$EVAL_ROOT/repos/$slug" checkout --detach "$sha"
+}
+clone_pinned https://github.com/unjs/unstorage       unstorage  5781aae96f7f34820a99e447df29ceead97e9210
+clone_pinned https://github.com/pallets/click        click      fb0a8e1a6283e5267478120a6cc0a01909fff3b0
+clone_pinned https://github.com/awaitility/awaitility awaitility 5f0be7eab3a1993e265823407f3ca632313498dc
+clone_pinned https://github.com/honojs/hono          hono       120a57190e7193187a0e8e40dba08894acedb98c
+clone_pinned https://github.com/Kludex/starlette     starlette  a82d6354056b4a4e6454d95868677077b7fbb60d
+clone_pinned https://github.com/diffplug/spotless    spotless   f33e49e42aed469fffd75d8890707d4a2371901f
+
+# 4. Run Stage 1 and Stage 2 with the exact parameterized harness
+node benchmarks/ws5/phase-b/run-stage.mjs --stage 1 --cw-root "$CW_CHECKOUT" --eval-root "$EVAL_ROOT"
+node benchmarks/ws5/phase-b/run-stage.mjs --stage 2 --cw-root "$CW_CHECKOUT" --eval-root "$EVAL_ROOT"
+```
+
+Outputs are written to `$EVAL_ROOT/results/stage{1,2}-results.json` and `$EVAL_ROOT/results/stage{1,2}-provenance.jsonl` (720 scored calls + 12 determinism checks across both stages).
