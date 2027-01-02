@@ -41,7 +41,7 @@ const DEFAULT_IGNORE_PATTERNS = [
   '.git/**',
   'node_modules/**',
   'dist/**',
-  'build/**',
+  '**/build/**',
   '**/target/**',
   '**/.gradle/**',
   'package-lock.json',

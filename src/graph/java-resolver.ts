@@ -105,9 +105,6 @@ const BUILD_DESCRIPTORS = new Set([
 const CONVENTIONAL_SOURCE_ROOT_RE =
   /^(?:(.*)\/)?src\/(main|test|it|integrationTest|integration-test|functionalTest|testFixtures|jmh)\/java\/.+$/;
 
-const TEST_ROOT_DIR_RE =
-  /(?:^|\/)src\/(?:test|it|integrationTest|integration-test|functionalTest|testFixtures|jmh)\//;
-
 const JAVA_TYPE_MODIFIERS = new Set([
   'public',
   'protected',
@@ -133,23 +130,64 @@ function compareCodeUnits(a: string, b: string): number {
   return 0;
 }
 
-const CUSTOM_TEST_ROOT_SEGMENTS = new Set([
+const TEST_SET_NORMALIZED = new Set([
   'test',
   'tests',
+  'jmh',
+  'jcstress',
+  'benchmark',
+  'benchmarks',
+]);
+
+const TEST_FIXTURES_NORMALIZED = new Set(['testfixtures', 'testfixture']);
+
+const INTEGRATION_TEST_NORMALIZED = new Set([
   'it',
   'e2e',
-  'jmh',
-  'integrationTest',
-  'integration-test',
-  'integrationTests',
-  'integration-tests',
-  'functionalTest',
-  'functional-test',
-  'acceptanceTest',
-  'acceptance-test',
-  'contractTest',
-  'contract-test',
+  'e2etest',
+  'e2etests',
+  'integrationtest',
+  'integrationtests',
+  'functionaltest',
+  'functionaltests',
+  'acceptancetest',
+  'acceptancetests',
+  'contracttest',
+  'contracttests',
+  'systemtest',
+  'systemtests',
+  'smoketest',
+  'smoketests',
+  'sharedtest',
+  'sharedtests',
+  'androidtest',
+  'androidtests',
 ]);
+
+const TEST_SUFFIX_WORD_RE = /(?:^|[-_])tests?$|[a-z0-9]Tests?$/;
+
+function classifySourceSetSegment(segment: string): JavaSourceRootKind | null {
+  if (!segment) return null;
+  const compact = segment.toLowerCase().replace(/[-_]/g, '');
+  if (TEST_FIXTURES_NORMALIZED.has(compact)) return 'test-fixtures';
+  if (TEST_SET_NORMALIZED.has(compact)) return 'test';
+  if (INTEGRATION_TEST_NORMALIZED.has(compact)) return 'integration-test';
+  if (TEST_SUFFIX_WORD_RE.test(segment)) return 'integration-test';
+  return null;
+}
+
+function hasTestSourceRootDir(normalizedPath: string): boolean {
+  const parts = normalizedPath.split('/');
+  // Inspect directory segments only (exclude filename)
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (parts[i] === 'src' && i + 1 < parts.length - 1) {
+      if (classifySourceSetSegment(parts[i + 1]) !== null) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 function buildLineStarts(source: string): number[] {
   const lineStarts = [0];
@@ -606,7 +644,9 @@ export function parseJavaCompilationUnit(
     // Advance annotation state machine before checking headers/declarations
     if (annotationState === 'name') {
       if (tok.kind === 'ident') {
-        referencedIdentifiers.add(tok.value);
+        if (prevToken?.value !== '.') {
+          referencedIdentifiers.add(tok.value);
+        }
         annotationState = 'after-name';
         prevToken = tok;
         continue;
@@ -629,7 +669,9 @@ export function parseJavaCompilationUnit(
       // Fall through to process this token outside the annotation
     } else if (annotationState === 'args') {
       if (tok.kind === 'ident') {
-        referencedIdentifiers.add(tok.value);
+        if (prevToken?.value !== '.') {
+          referencedIdentifiers.add(tok.value);
+        }
         prevToken = tok;
         continue;
       }
@@ -784,8 +826,10 @@ export function parseJavaCompilationUnit(
       continue;
     }
 
-    // Track referenced identifiers outside package/import headers
-    if (tok.kind === 'ident') {
+    // Track referenced identifiers outside package/import headers.
+    // Skip member identifiers immediately preceded by `.` (e.g. `Map.Entry`, `obj.Status`)
+    // so qualified member accesses do not trigger false same-package/wildcard matches.
+    if (tok.kind === 'ident' && prevToken?.value !== '.') {
       referencedIdentifiers.add(tok.value);
     }
 
@@ -977,12 +1021,7 @@ function inferCustomRootKind(sourceRoot: string, moduleRoot: string): JavaSource
   const firstSeg = segments[0] || '';
   const checkSeg = firstSeg === 'src' && segments[1] ? segments[1] : firstSeg;
 
-  if (checkSeg === 'test' || checkSeg === 'tests' || checkSeg === 'jmh') return 'test';
-  if (checkSeg === 'testFixtures') return 'test-fixtures';
-  if (CUSTOM_TEST_ROOT_SEGMENTS.has(checkSeg)) {
-    return 'integration-test';
-  }
-  return 'custom';
+  return classifySourceSetSegment(checkSeg) ?? 'custom';
 }
 
 /**
@@ -1088,29 +1127,32 @@ export function discoverJavaSourceRoots(
 // ============================================================================
 
 /**
- * Classifies Java test source files without lowercasing the filename so
+ * Classifies Java test source files without lowercasing the class name so
  * production classes like `Audit.java`, `Submit.java`, `Split.java`, `Unit.java`,
  * `Contest.java`, or `Attest.java` are never falsely tagged as tests.
+ * Uses case-insensitive extension matching (`.java` / `.JAVA`) to stay consistent
+ * with resolver admission.
  */
 export function isJavaTestFile(relativePath: string): boolean {
   const normalized = relativePath.replace(/\\/g, '/');
   const base = path.posix.basename(normalized);
-  if (!base.endsWith('.java')) {
+  if (!base.toLowerCase().endsWith('.java')) {
     return false;
   }
-  if (TEST_ROOT_DIR_RE.test(normalized)) {
+  if (hasTestSourceRootDir(normalized)) {
     return true;
   }
-  // Unit-test suffix conventions: *Test.java, *Tests.java, *TestCase.java (exclude bare Test.java)
-  if (/^(?!Test\.java$)[A-Z][A-Za-z0-9_]*(?:Tests?|TestCase)\.java$/.test(base)) {
+  const stem = base.slice(0, -5);
+  // Unit-test suffix conventions: *Test, *Tests, *TestCase (exclude bare Test)
+  if (/^(?!Test$)[A-Z][A-Za-z0-9_]*(?:Tests?|TestCase)$/.test(stem)) {
     return true;
   }
-  // Integration-test suffix conventions: *IT.java, *ITCase.java (requires [a-z0-9_] before IT to avoid ALL-CAPS words like PERMIT.java)
-  if (/^[A-Za-z0-9_]*[a-z0-9_]IT(?:Case)?\.java$/.test(base)) {
+  // Integration-test suffix conventions: *IT, *ITCase (requires [a-z0-9_] before IT to avoid ALL-CAPS words like PERMIT)
+  if (/^[A-Za-z0-9_]*[a-z0-9_]IT(?:Case)?$/.test(stem)) {
     return true;
   }
-  // Prefix convention: TestFoo.java (requires uppercase letter immediately after `Test`)
-  if (/^Test[A-Z][A-Za-z0-9_]*\.java$/.test(base)) {
+  // Prefix convention: TestFoo (requires uppercase letter immediately after `Test`)
+  if (/^Test[A-Z][A-Za-z0-9_]*$/.test(stem)) {
     return true;
   }
   return false;
@@ -1205,9 +1247,10 @@ function addJavaEdge(
  * Edge-kind contract:
  * - Explicit single-type imports, static single imports, and static wildcard imports
  *   emit `'java-import'` edges directly from the import declaration (even if unused).
- * - Package wildcard imports (`import pkg.*;`) resolve collectively across ALL active
- *   wildcard imports and visible modules, emitting `'java-import'` edges ONLY for
- *   referenced, unshadowed, and unambiguous top-level types.
+ * - Package and type-on-demand wildcard imports (`import pkg.*;`, `import Outer.*;`)
+ *   resolve collectively across ALL active wildcard imports and visible modules
+ *   (applying module tiering only within the same FQN), emitting `'java-import'`
+ *   edges ONLY for referenced, unshadowed, and unambiguous types.
  * - Same-package references emit heuristic `'java-same-package'` edges only when
  *   scoped to the same module (and exact directory for default package), permitted by
  *   the visibility matrix, referenced by simple name, unshadowed, and unambiguous.
@@ -1216,13 +1259,22 @@ export function resolveJavaGraphWithDiagnostics(
   files: ValidatedFile[],
   normalizedToOriginal: Map<string, string>,
   fileSet: Set<string>,
-  graph: LocalDependencyGraph
+  graph: LocalDependencyGraph,
+  emitDiagnostics: boolean = true
 ): JavaGraphResolutionResult {
   const diagnostics: JavaResolutionDiagnostic[] = [];
+  const pushDiag = emitDiagnostics
+    ? (d: JavaResolutionDiagnostic): void => {
+        diagnostics.push(d);
+      }
+    : (): void => {};
 
   const javaFiles = files
     .filter(f => path.posix.extname(f.relativePath.replace(/\\/g, '/')).toLowerCase() === '.java')
-    .sort((a, b) => compareCodeUnits(a.relativePath.replace(/\\/g, '/'), b.relativePath.replace(/\\/g, '/')));
+    .sort((a, b) => {
+      const cmp = compareCodeUnits(a.relativePath.replace(/\\/g, '/'), b.relativePath.replace(/\\/g, '/'));
+      return cmp !== 0 ? cmp : compareCodeUnits(a.relativePath, b.relativePath);
+    });
 
   if (javaFiles.length === 0) {
     return { diagnostics };
@@ -1233,10 +1285,11 @@ export function resolveJavaGraphWithDiagnostics(
   );
   const roots = discoverJavaSourceRoots(units, fileSet);
 
-  // Stage 3: Build deterministic type indices
+  // Stage 3: Build deterministic O(1) type indices (prevents O(P^2) same-package and O(N*P) wildcard scans)
   const byFqn = new Map<string, IndexedType[]>();
-  const topLevelByPkg = new Map<string, IndexedType[]>();
-  const topLevelByModulePkg = new Map<string, IndexedType[]>();
+  const topLevelByPkgName = new Map<string, Map<string, IndexedType[]>>();
+  const topLevelByModulePkgName = new Map<string, Map<string, IndexedType[]>>();
+  const memberTypesByOwnerFqn = new Map<string, Map<string, IndexedType[]>>();
 
   const pushToMap = (map: Map<string, IndexedType[]>, key: string, entry: IndexedType): void => {
     let list = map.get(key);
@@ -1247,15 +1300,29 @@ export function resolveJavaGraphWithDiagnostics(
     list.push(entry);
   };
 
+  const pushToNestedMap = (
+    outer: Map<string, Map<string, IndexedType[]>>,
+    outerKey: string,
+    innerKey: string,
+    entry: IndexedType
+  ): void => {
+    let inner = outer.get(outerKey);
+    if (!inner) {
+      inner = new Map();
+      outer.set(outerKey, inner);
+    }
+    pushToMap(inner, innerKey, entry);
+  };
+
   for (const unit of units) {
     if (unit.hasMalformedPackage) {
-      diagnostics.push({
+      pushDiag({
         fromPath: unit.normalizedPath,
         reason: 'malformed-package',
       });
     }
     if (unit.hadUnterminatedConstruct) {
-      diagnostics.push({
+      pushDiag({
         fromPath: unit.normalizedPath,
         reason: 'unterminated-literal',
       });
@@ -1273,8 +1340,13 @@ export function resolveJavaGraphWithDiagnostics(
       pushToMap(byFqn, fqn, entry);
 
       if (decl.isTopLevel && root.packagePathMatchesDir) {
-        pushToMap(topLevelByPkg, pkgName, entry);
-        pushToMap(topLevelByModulePkg, `${root.moduleRoot}\0${pkgName}`, entry);
+        pushToNestedMap(topLevelByPkgName, pkgName, decl.simpleName, entry);
+        pushToNestedMap(topLevelByModulePkgName, `${root.moduleRoot}\0${pkgName}`, decl.simpleName, entry);
+      } else if (!decl.isTopLevel) {
+        const lastDot = decl.typePath.lastIndexOf('.');
+        const ownerTypePath = decl.typePath.slice(0, lastDot);
+        const ownerFqn = pkgName ? `${pkgName}.${ownerTypePath}` : ownerTypePath;
+        pushToNestedMap(memberTypesByOwnerFqn, ownerFqn, decl.simpleName, entry);
       }
     }
   }
@@ -1282,12 +1354,13 @@ export function resolveJavaGraphWithDiagnostics(
   const resolveTieredFqn = (
     importer: JavaCompilationUnit,
     importerRoot: JavaSourceRoot,
+    importerPkgName: string,
     targetFqn: string,
     span: JavaSourceSpan
   ): string | null => {
     const entries = byFqn.get(targetFqn);
     if (!entries || entries.length === 0) {
-      diagnostics.push({
+      pushDiag({
         fromPath: importer.normalizedPath,
         reason: 'unresolved',
         target: targetFqn,
@@ -1308,17 +1381,17 @@ export function resolveJavaGraphWithDiagnostics(
         continue;
       }
 
+      const targetPkgName = entry.unit.packageDecl?.name ?? '';
+      // JLS §7.5.1 forbids importing from the unnamed package into a named package (same or cross module).
+      if (targetPkgName === '' && importerPkgName !== '') {
+        continue;
+      }
+
       if (entry.root.moduleRoot === importerRoot.moduleRoot) {
         if (canSeeSameModule(importerRoot.kind, entry.root.kind)) {
           sameModuleFiles.add(targetNorm);
         }
-      } else if (
-        canSeeCrossModule(
-          importerRoot.kind,
-          entry.root.kind,
-          entry.unit.packageDecl?.name ?? ''
-        )
-      ) {
+      } else if (canSeeCrossModule(importerRoot.kind, entry.root.kind, targetPkgName)) {
         crossModuleAnyFiles.add(targetNorm);
         if (entry.root.packagePathMatchesDir) {
           crossModuleMatchingFiles.add(targetNorm);
@@ -1331,7 +1404,7 @@ export function resolveJavaGraphWithDiagnostics(
       return Array.from(sameModuleFiles)[0];
     }
     if (sameModuleFiles.size > 1) {
-      diagnostics.push({
+      pushDiag({
         fromPath: importer.normalizedPath,
         reason: 'ambiguous',
         target: targetFqn,
@@ -1348,7 +1421,7 @@ export function resolveJavaGraphWithDiagnostics(
       return Array.from(crossPool)[0];
     }
     if (crossPool.size > 1) {
-      diagnostics.push({
+      pushDiag({
         fromPath: importer.normalizedPath,
         reason: 'ambiguous',
         target: targetFqn,
@@ -1359,7 +1432,7 @@ export function resolveJavaGraphWithDiagnostics(
     }
 
     if (!skippedSelf) {
-      diagnostics.push({
+      pushDiag({
         fromPath: importer.normalizedPath,
         reason: 'unresolved',
         target: targetFqn,
@@ -1381,19 +1454,19 @@ export function resolveJavaGraphWithDiagnostics(
 
     const explicitlyBoundSimpleNames = new Set<string>();
     const pendingImportEdges = new Set<string>();
-    const packageWildcards: JavaImportRef[] = [];
+    const onDemandWildcards: JavaImportRef[] = [];
 
     // Pass 1a, 1b, 1c: explicit single-type, static single-member, and static wildcard imports
     for (const imp of unit.imports) {
       if (!imp.isStatic && imp.isWildcard) {
-        packageWildcards.push(imp);
+        onDemandWildcards.push(imp);
         continue;
       }
 
       if (!imp.isStatic && !imp.isWildcard) {
         // Explicit single-type import (declaration-based)
         explicitlyBoundSimpleNames.add(imp.segments[imp.segments.length - 1]);
-        const target = resolveTieredFqn(unit, importerRoot, imp.rawTarget, imp.span);
+        const target = resolveTieredFqn(unit, importerRoot, pkgName, imp.rawTarget, imp.span);
         if (target) {
           pendingImportEdges.add(target);
         }
@@ -1402,7 +1475,7 @@ export function resolveJavaGraphWithDiagnostics(
 
       if (imp.isStatic && imp.isWildcard) {
         // Static wildcard import: declaration-based edge to owning type
-        const target = resolveTieredFqn(unit, importerRoot, imp.rawTarget, imp.span);
+        const target = resolveTieredFqn(unit, importerRoot, pkgName, imp.rawTarget, imp.span);
         if (target) {
           pendingImportEdges.add(target);
         }
@@ -1413,7 +1486,7 @@ export function resolveJavaGraphWithDiagnostics(
       // else longest prefix matching a known type in byFqn.
       explicitlyBoundSimpleNames.add(imp.segments[imp.segments.length - 1]);
       if (byFqn.has(imp.rawTarget)) {
-        const target = resolveTieredFqn(unit, importerRoot, imp.rawTarget, imp.span);
+        const target = resolveTieredFqn(unit, importerRoot, pkgName, imp.rawTarget, imp.span);
         if (target) {
           pendingImportEdges.add(target);
         }
@@ -1424,7 +1497,7 @@ export function resolveJavaGraphWithDiagnostics(
       for (let prefixLen = imp.segments.length - 1; prefixLen >= 1; prefixLen--) {
         const ownerFqn = imp.segments.slice(0, prefixLen).join('.');
         if (byFqn.has(ownerFqn)) {
-          const target = resolveTieredFqn(unit, importerRoot, ownerFqn, imp.span);
+          const target = resolveTieredFqn(unit, importerRoot, pkgName, ownerFqn, imp.span);
           if (target) {
             pendingImportEdges.add(target);
           }
@@ -1433,7 +1506,7 @@ export function resolveJavaGraphWithDiagnostics(
         }
       }
       if (!resolved) {
-        diagnostics.push({
+        pushDiag({
           fromPath: unit.normalizedPath,
           reason: 'unresolved',
           target: imp.rawTarget,
@@ -1442,102 +1515,111 @@ export function resolveJavaGraphWithDiagnostics(
       }
     }
 
-    // Build same-package visible top-level candidate map for BOTH JLS §7.5.2 shadowing
-    // (Pass 1d) and heuristic same-package edge emission (Pass 2).
-    const samePackageCandidates = new Map<string, Set<string>>();
-    const localShadowedNames = new Set<string>();
+    // Separate own declared types (shadow BOTH wildcards and same-package siblings — H4!)
+    const ownDeclaredTypeNames = new Set<string>();
     for (const decl of unit.types) {
-      // Both top-level and direct member types declared in this unit shadow wildcard imports.
       if (decl.isTopLevel || !decl.typePath.includes('.', decl.typePath.indexOf('.') + 1)) {
-        localShadowedNames.add(decl.simpleName);
+        ownDeclaredTypeNames.add(decl.simpleName);
       }
     }
 
-    if (importerRoot.packagePathMatchesDir) {
-      const modulePkgEntries = topLevelByModulePkg.get(`${importerRoot.moduleRoot}\0${pkgName}`) || [];
-      for (const entry of modulePkgEntries) {
+    const modulePkgIndex = importerRoot.packagePathMatchesDir
+      ? topLevelByModulePkgName.get(`${importerRoot.moduleRoot}\0${pkgName}`)
+      : undefined;
+
+    // Sort referenced identifiers once for deterministic O(refs) lookup in Pass 1d and Pass 2 (H2)
+    const refNames = Array.from(unit.referencedIdentifiers).sort(compareCodeUnits);
+
+    // Helper: check if a visible same-package sibling shadows `simpleName` (JLS §7.5.2)
+    const hasSamePackageSibling = (simpleName: string): boolean => {
+      if (!modulePkgIndex) return false;
+      const entries = modulePkgIndex.get(simpleName);
+      if (!entries) return false;
+      for (const entry of entries) {
         if (!canSeeSameModule(importerRoot.kind, entry.root.kind)) continue;
-        // For default package, strictly scope to the exact same directory.
         if (pkgName === '' && entry.dir !== importerDir) continue;
-        localShadowedNames.add(entry.decl.simpleName);
-
         if (entry.unit.normalizedPath === unit.normalizedPath) continue;
-        let set = samePackageCandidates.get(entry.decl.simpleName);
-        if (!set) {
-          set = new Set();
-          samePackageCandidates.set(entry.decl.simpleName, set);
-        }
-        set.add(entry.unit.normalizedPath);
+        return true;
       }
-    }
+      return false;
+    };
 
-    // Pass 1d: Collective package wildcard import resolution
-    // Group candidates by referenced simple name across ALL active wildcard imports & visible modules.
-    if (packageWildcards.length > 0) {
-      const wildcardCandidatesByName = new Map<
-        string,
-        { sameModule: Set<string>; crossModule: Set<string>; span: JavaSourceSpan }
-      >();
+    // Pass 1d: Collective package & type-on-demand wildcard resolution (H2, H3, H5)
+    // Group candidates by distinct FQN first so module tiering only resolves same-FQN
+    // duplicates — distinct packages (e.g. `mod-a: a.Status` vs `mod-b: b.Status`) remain
+    // genuinely ambiguous and abstain!
+    if (onDemandWildcards.length > 0) {
+      for (const simpleName of refNames) {
+        if (explicitlyBoundSimpleNames.has(simpleName)) continue;
+        if (ownDeclaredTypeNames.has(simpleName)) continue;
+        if (hasSamePackageSibling(simpleName)) continue;
 
-      for (const imp of packageWildcards) {
-        const entries = topLevelByPkg.get(imp.rawTarget) || [];
-        for (const entry of entries) {
-          const simpleName = entry.decl.simpleName;
-          if (!unit.referencedIdentifiers.has(simpleName)) continue;
-          if (explicitlyBoundSimpleNames.has(simpleName)) continue;
-          if (localShadowedNames.has(simpleName)) continue;
-          if (entry.unit.normalizedPath === unit.normalizedPath) continue;
+        const candidatesByFqn = new Map<
+          string,
+          { sameModule: Set<string>; crossModule: Set<string>; span: JavaSourceSpan }
+        >();
 
-          const isSameModule = entry.root.moduleRoot === importerRoot.moduleRoot;
-          if (isSameModule) {
-            if (!canSeeSameModule(importerRoot.kind, entry.root.kind)) continue;
-          } else {
-            if (
-              !canSeeCrossModule(
-                importerRoot.kind,
-                entry.root.kind,
-                entry.unit.packageDecl?.name ?? ''
-              )
-            ) {
+        const addWildcardEntries = (entries: IndexedType[] | undefined, span: JavaSourceSpan): void => {
+          if (!entries) return;
+          for (const entry of entries) {
+            if (entry.unit.normalizedPath === unit.normalizedPath) continue;
+            const targetPkgName = entry.unit.packageDecl?.name ?? '';
+            if (targetPkgName === '' && pkgName !== '') continue;
+
+            const isSameModule = entry.root.moduleRoot === importerRoot.moduleRoot;
+            if (isSameModule) {
+              if (!canSeeSameModule(importerRoot.kind, entry.root.kind)) continue;
+            } else if (!canSeeCrossModule(importerRoot.kind, entry.root.kind, targetPkgName)) {
               continue;
             }
-          }
 
-          let bucket = wildcardCandidatesByName.get(simpleName);
-          if (!bucket) {
-            bucket = { sameModule: new Set(), crossModule: new Set(), span: imp.span };
-            wildcardCandidatesByName.set(simpleName, bucket);
+            let bucket = candidatesByFqn.get(entry.fqn);
+            if (!bucket) {
+              bucket = { sameModule: new Set(), crossModule: new Set(), span };
+              candidatesByFqn.set(entry.fqn, bucket);
+            }
+            if (isSameModule) {
+              bucket.sameModule.add(entry.unit.normalizedPath);
+            } else {
+              bucket.crossModule.add(entry.unit.normalizedPath);
+            }
           }
-          if (isSameModule) {
-            bucket.sameModule.add(entry.unit.normalizedPath);
-          } else {
-            bucket.crossModule.add(entry.unit.normalizedPath);
+        };
+
+        for (const imp of onDemandWildcards) {
+          // Package wildcard: `import pkg.*;`
+          addWildcardEntries(topLevelByPkgName.get(imp.rawTarget)?.get(simpleName), imp.span);
+          // Type-import-on-demand: `import Outer.*;` (H5, JLS §7.5.2)
+          addWildcardEntries(memberTypesByOwnerFqn.get(imp.rawTarget)?.get(simpleName), imp.span);
+        }
+
+        if (candidatesByFqn.size === 0) continue;
+
+        // Per-FQN tiering: pick same-module over cross-module ONLY within the same FQN.
+        const survivingFiles = new Set<string>();
+        let firstSpan: JavaSourceSpan | undefined;
+        let intraFqnAmbiguous = false;
+
+        for (const bucket of candidatesByFqn.values()) {
+          if (!firstSpan) firstSpan = bucket.span;
+          const winnerPool = bucket.sameModule.size > 0 ? bucket.sameModule : bucket.crossModule;
+          if (winnerPool.size > 1) {
+            intraFqnAmbiguous = true;
+          }
+          for (const f of winnerPool) {
+            survivingFiles.add(f);
           }
         }
-      }
 
-      const wildcardNames = Array.from(wildcardCandidatesByName.keys()).sort(compareCodeUnits);
-      for (const simpleName of wildcardNames) {
-        const bucket = wildcardCandidatesByName.get(simpleName)!;
-        if (bucket.sameModule.size === 1) {
-          pendingImportEdges.add(Array.from(bucket.sameModule)[0]);
-        } else if (bucket.sameModule.size > 1) {
-          diagnostics.push({
+        if (candidatesByFqn.size === 1 && !intraFqnAmbiguous && survivingFiles.size === 1) {
+          pendingImportEdges.add(Array.from(survivingFiles)[0]);
+        } else {
+          pushDiag({
             fromPath: unit.normalizedPath,
             reason: 'ambiguous',
             target: `*.${simpleName}`,
-            candidates: Array.from(bucket.sameModule).sort(compareCodeUnits),
-            span: bucket.span,
-          });
-        } else if (bucket.crossModule.size === 1) {
-          pendingImportEdges.add(Array.from(bucket.crossModule)[0]);
-        } else if (bucket.crossModule.size > 1) {
-          diagnostics.push({
-            fromPath: unit.normalizedPath,
-            reason: 'ambiguous',
-            target: `*.${simpleName}`,
-            candidates: Array.from(bucket.crossModule).sort(compareCodeUnits),
-            span: bucket.span,
+            candidates: Array.from(survivingFiles).sort(compareCodeUnits),
+            span: firstSpan,
           });
         }
       }
@@ -1549,23 +1631,34 @@ export function resolveJavaGraphWithDiagnostics(
       addJavaEdge(graph, fromOrig, toOrig, 'java-import');
     }
 
-    // Pass 2: Same-package heuristic reference-gated edges
-    const samePkgNames = Array.from(samePackageCandidates.keys()).sort(compareCodeUnits);
-    for (const simpleName of samePkgNames) {
-      if (!unit.referencedIdentifiers.has(simpleName)) continue;
-      if (explicitlyBoundSimpleNames.has(simpleName)) continue;
-      const candidates = samePackageCandidates.get(simpleName)!;
-      if (candidates.size === 1) {
-        const targetNorm = Array.from(candidates)[0];
-        const toOrig = normalizedToOriginal.get(targetNorm) || targetNorm;
-        addJavaEdge(graph, fromOrig, toOrig, 'java-same-package');
-      } else if (candidates.size > 1) {
-        diagnostics.push({
-          fromPath: unit.normalizedPath,
-          reason: 'ambiguous',
-          target: pkgName ? `${pkgName}.${simpleName}` : simpleName,
-          candidates: Array.from(candidates).sort(compareCodeUnits),
-        });
+    // Pass 2: Same-package heuristic reference-gated edges (O(refs) lookup, honors ownDeclaredTypeNames — H2, H4!)
+    if (modulePkgIndex) {
+      for (const simpleName of refNames) {
+        if (explicitlyBoundSimpleNames.has(simpleName)) continue;
+        if (ownDeclaredTypeNames.has(simpleName)) continue;
+        const entries = modulePkgIndex.get(simpleName);
+        if (!entries) continue;
+
+        const candidates = new Set<string>();
+        for (const entry of entries) {
+          if (!canSeeSameModule(importerRoot.kind, entry.root.kind)) continue;
+          if (pkgName === '' && entry.dir !== importerDir) continue;
+          if (entry.unit.normalizedPath === unit.normalizedPath) continue;
+          candidates.add(entry.unit.normalizedPath);
+        }
+
+        if (candidates.size === 1) {
+          const targetNorm = Array.from(candidates)[0];
+          const toOrig = normalizedToOriginal.get(targetNorm) || targetNorm;
+          addJavaEdge(graph, fromOrig, toOrig, 'java-same-package');
+        } else if (candidates.size > 1) {
+          pushDiag({
+            fromPath: unit.normalizedPath,
+            reason: 'ambiguous',
+            target: pkgName ? `${pkgName}.${simpleName}` : simpleName,
+            candidates: Array.from(candidates).sort(compareCodeUnits),
+          });
+        }
       }
     }
   }
@@ -1582,5 +1675,5 @@ export function resolveJavaGraphEdges(
   fileSet: Set<string>,
   graph: LocalDependencyGraph
 ): void {
-  resolveJavaGraphWithDiagnostics(files, normalizedToOriginal, fileSet, graph);
+  resolveJavaGraphWithDiagnostics(files, normalizedToOriginal, fileSet, graph, false);
 }

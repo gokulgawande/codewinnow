@@ -13,7 +13,11 @@ import {
   resolveJavaGraphWithDiagnostics,
   stripJavaCommentsAndLiterals,
 } from './index.js';
-import { isTestFile, selectTaskFiles } from '../selector.js';
+import {
+  isTestFile,
+  resolveJavaGraphWithDiagnostics as resolveJavaGraphWithDiagnosticsFromEntry,
+  selectTaskFiles,
+} from '../selector.js';
 
 function makeJavaFile(relativePath: string, content: string): ValidatedFile {
   return {
@@ -685,5 +689,289 @@ describe('Java Resolver — Independent Review Regressions', () => {
       const dec = res.metadata.decisions.find(d => d.path === testPath);
       expect(dec?.relationshipKind, `expected direct-regression-test for ${testPath}`).toBe('direct-regression-test');
     }
+  });
+});
+
+describe('Java Resolver — PR #5 Review Regressions', () => {
+  it('H1: prunes nested Gradle mod-a/build/** output so generated copies do not delete real edges', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-java-nested-build-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'mod-a/src/main/java/com/acme'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'mod-a/build/generated/sources/com/acme'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'mod-b/src/main/java/com/acme/user'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'mod-a/build.gradle.kts'), '');
+      fs.writeFileSync(path.join(tmp, 'mod-b/build.gradle.kts'), '');
+      fs.writeFileSync(
+        path.join(tmp, 'mod-a/src/main/java/com/acme/Gen.java'),
+        'package com.acme; public class Gen {}\n'
+      );
+      fs.writeFileSync(
+        path.join(tmp, 'mod-a/build/generated/sources/com/acme/Gen.java'),
+        'package com.acme; public class Gen {}\n'
+      );
+      fs.writeFileSync(
+        path.join(tmp, 'mod-b/src/main/java/com/acme/user/User.java'),
+        'package com.acme.user; import com.acme.Gen; public class User { Gen g; }\n'
+      );
+
+      const files = await getFiles(tmp);
+      const relPaths = files.map(f => f.relativePath).sort();
+      expect(relPaths).toEqual([
+        'mod-a/build.gradle.kts',
+        'mod-a/src/main/java/com/acme/Gen.java',
+        'mod-b/build.gradle.kts',
+        'mod-b/src/main/java/com/acme/user/User.java',
+      ]);
+
+      const graph = buildLocalDependencyGraph(files);
+      expect(Array.from(graph.imports.get('mod-b/src/main/java/com/acme/user/User.java')!)).toEqual([
+        'mod-a/src/main/java/com/acme/Gen.java',
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('H2: scales linearly for 2,000 files in a single package with exact edge resolution', () => {
+    const count = 2000;
+    const files: ValidatedFile[] = [];
+    for (let i = 0; i < count; i++) {
+      const ref = i > 0 ? `C${i - 1} prev;` : '';
+      files.push(
+        makeJavaFile(
+          `src/main/java/com/acme/flat/C${i}.java`,
+          `package com.acme.flat;\npublic class C${i} { ${ref} }\n`
+        )
+      );
+    }
+
+    const t0 = Date.now();
+    const graph = buildLocalDependencyGraph(files);
+    const elapsedMs = Date.now() - t0;
+
+    expect(graph.imports.get('src/main/java/com/acme/flat/C0.java')?.size).toBe(0);
+    expect(Array.from(graph.imports.get('src/main/java/com/acme/flat/C1.java')!)).toEqual([
+      'src/main/java/com/acme/flat/C0.java',
+    ]);
+    expect(Array.from(graph.imports.get(`src/main/java/com/acme/flat/C${count - 1}.java`)!)).toEqual([
+      `src/main/java/com/acme/flat/C${count - 2}.java`,
+    ]);
+    // Generous non-flaky ceiling; quadratic implementation would blow far past this on 2,000 files
+    expect(elapsedMs).toBeLessThan(15000);
+  });
+
+  it('H3: abstains on cross-module collective wildcard ambiguity while keeping same-FQN tiering', () => {
+    const files: ValidatedFile[] = [
+      makeJavaFile('mod-a/build.gradle.kts', ''),
+      makeJavaFile('mod-b/build.gradle.kts', ''),
+      // Distinct packages a.Status (mod-a) vs b.Status (mod-b) -> AMBIGUOUS across wildcard imports
+      makeJavaFile('mod-a/src/main/java/a/Status.java', 'package a; public enum Status {}'),
+      makeJavaFile('mod-b/src/main/java/b/Status.java', 'package b; public enum Status {}'),
+      makeJavaFile(
+        'mod-a/src/main/java/p/App.java',
+        'package p; import a.*; import b.*; public class App { Status s; }'
+      ),
+      // Same FQN c.Shared in both mod-a and mod-b -> tiering picks same-module mod-a
+      makeJavaFile('mod-a/src/main/java/c/Shared.java', 'package c; public class Shared {}'),
+      makeJavaFile('mod-b/src/main/java/c/Shared.java', 'package c; public class Shared {}'),
+      makeJavaFile(
+        'mod-a/src/main/java/q/TierApp.java',
+        'package q; import c.*; public class TierApp { Shared sh; }'
+      ),
+    ];
+
+    const { graph, diagnostics } = runJavaWithDiagnostics(files);
+    expect(graph.imports.get('mod-a/src/main/java/p/App.java')?.size).toBe(0);
+    expect(
+      diagnostics.some(
+        d =>
+          d.fromPath === 'mod-a/src/main/java/p/App.java' &&
+          d.reason === 'ambiguous' &&
+          d.target === '*.Status'
+      )
+    ).toBe(true);
+
+    expect(Array.from(graph.imports.get('mod-a/src/main/java/q/TierApp.java')!)).toEqual([
+      'mod-a/src/main/java/c/Shared.java',
+    ]);
+  });
+
+  it('H4: suppresses same-package sibling edge when shadowed by own direct nested type', () => {
+    const files: ValidatedFile[] = [
+      makeJavaFile(
+        'src/main/java/p/A.java',
+        'package p; public class A { static class Order {} Order o; }'
+      ),
+      makeJavaFile('src/main/java/p/Order.java', 'package p; public class Order {}'),
+    ];
+    const graph = buildLocalDependencyGraph(files);
+    expect(graph.imports.get('src/main/java/p/A.java')?.size).toBe(0);
+  });
+
+  it('H5: resolves type-import-on-demand `import Outer.*;` and abstains on collision with package wildcard', () => {
+    const files: ValidatedFile[] = [
+      makeJavaFile(
+        'src/main/java/com/acme/outer/Outer.java',
+        'package com.acme.outer; public class Outer { public static class Inner {} public static class Unused {} }'
+      ),
+      makeJavaFile(
+        'src/main/java/com/acme/app/App.java',
+        'package com.acme.app; import com.acme.outer.Outer.*; public class App { Inner x; }'
+      ),
+      makeJavaFile(
+        'src/main/java/com/acme/other/Inner.java',
+        'package com.acme.other; public class Inner {}'
+      ),
+      makeJavaFile(
+        'src/main/java/com/acme/app/Ambig.java',
+        'package com.acme.app; import com.acme.outer.Outer.*; import com.acme.other.*; public class Ambig { Inner x; }'
+      ),
+      makeJavaFile(
+        'src/main/java/com/acme/app/Unref.java',
+        'package com.acme.app; import com.acme.outer.Outer.*; public class Unref {}'
+      ),
+    ];
+
+    const { graph, diagnostics } = runJavaWithDiagnostics(files);
+    expect(Array.from(graph.imports.get('src/main/java/com/acme/app/App.java')!)).toEqual([
+      'src/main/java/com/acme/outer/Outer.java',
+    ]);
+    expect(graph.imports.get('src/main/java/com/acme/app/Unref.java')?.size).toBe(0);
+    expect(graph.imports.get('src/main/java/com/acme/app/Ambig.java')?.size).toBe(0);
+    expect(
+      diagnostics.some(
+        d =>
+          d.fromPath === 'src/main/java/com/acme/app/Ambig.java' &&
+          d.reason === 'ambiguous' &&
+          d.target === '*.Inner'
+      )
+    ).toBe(true);
+  });
+
+  it('H6 & M12 & DEF-1: classifies test-like source sets consistently and blocks cross-module main->test-fixtures', () => {
+    const cases: Array<{ path: string; expectedKind: string }> = [
+      { path: 'mod-a/src/test-fixtures/java/com/acme/Fixture.java', expectedKind: 'test-fixtures' },
+      { path: 'mod-a/src/e2eTest/java/com/acme/E2e.java', expectedKind: 'integration-test' },
+      { path: 'mod-a/src/sharedTest/java/com/acme/Shared.java', expectedKind: 'integration-test' },
+      { path: 'mod-a/src/androidTest/java/com/acme/Android.java', expectedKind: 'integration-test' },
+      { path: 'mod-a/src/benchmark/java/com/acme/Bench.java', expectedKind: 'test' },
+      { path: 'mod-a/src/jcstress/java/com/acme/Stress.java', expectedKind: 'test' },
+    ];
+    const files: ValidatedFile[] = [
+      makeJavaFile('mod-a/build.gradle.kts', ''),
+      makeJavaFile('mod-b/build.gradle.kts', ''),
+      ...cases.map(c => makeJavaFile(c.path, 'package com.acme; public class Helper {}')),
+      makeJavaFile(
+        'mod-b/src/main/java/q/App.java',
+        'package q; import com.acme.Fixture; public class App {}'
+      ),
+    ];
+
+    const units = files
+      .filter(f => f.relativePath.endsWith('.java'))
+      .map(f => parseJavaCompilationUnit(f.relativePath, f.content));
+    const roots = discoverJavaSourceRoots(units, new Set(files.map(f => f.relativePath)));
+
+    for (const c of cases) {
+      expect(roots.get(c.path)?.kind, `root kind for ${c.path}`).toBe(c.expectedKind);
+      expect(isJavaTestFile(c.path), `isJavaTestFile for ${c.path}`).toBe(true);
+      expect(isTestFile(c.path), `isTestFile for ${c.path}`).toBe(true);
+    }
+
+    const graph = buildLocalDependencyGraph(files);
+    // Cross-module main must NOT see mod-a/src/test-fixtures/java
+    expect(graph.imports.get('mod-b/src/main/java/q/App.java')?.size).toBe(0);
+  });
+
+  it('M1 & M2: restores legacy test directory/dot rules for .java, handles .JAVA, and exports diagnostics API from selector entry', () => {
+    expect(isTestFile('tests/Foo.java')).toBe(true);
+    expect(isTestFile('test/Foo.java')).toBe(true);
+    expect(isTestFile('__tests__/Foo.java')).toBe(true);
+    expect(isTestFile('src/main/java/com/acme/Foo.test.java')).toBe(true);
+    expect(isJavaTestFile('src/main/java/com/acme/FooTest.JAVA')).toBe(true);
+    expect(isTestFile('src/main/java/com/acme/FooTest.JAVA')).toBe(true);
+    expect(isTestFile('src/main/java/com/acme/Contest.java')).toBe(false);
+    expect(resolveJavaGraphWithDiagnosticsFromEntry).toBe(resolveJavaGraphWithDiagnostics);
+  });
+
+  it('M3: allows user negation patterns to re-include files inside default-ignored target/**', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-java-negate-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'src/main/java/com/acme/target'), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmp, 'src/main/java/com/acme/target/Target.java'),
+        'package com.acme.target; public class Target {}\n'
+      );
+
+      const defaultFiles = await getFiles(tmp);
+      expect(defaultFiles).toEqual([]);
+
+      const reincluded = await getFiles(tmp, ['!**/target/**']);
+      expect(reincluded.map(f => f.relativePath)).toEqual([
+        'src/main/java/com/acme/target/Target.java',
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('M5: resolves duplicate normalized paths (POSIX and backslash) deterministically regardless of input order', () => {
+    const fPosix = makeJavaFile('mod/src/main/java/a/B.java', 'package a; public class B {}');
+    const fWin = makeJavaFile('mod\\src\\main\\java\\a\\B.java', 'package a; public class B {}');
+    const fUser = makeJavaFile('mod/src/main/java/a/User.java', 'package a; public class User { B b; }');
+
+    const targetOf = (arr: ValidatedFile[]) => {
+      const g = buildLocalDependencyGraph(arr);
+      return Array.from(g.imports.get('mod/src/main/java/a/User.java')!);
+    };
+
+    expect(targetOf([fPosix, fWin, fUser])).toEqual(targetOf([fWin, fPosix, fUser]));
+    expect(targetOf([fPosix, fWin, fUser])).toEqual(['mod/src/main/java/a/B.java']);
+  });
+
+  it('M8: ignores dotted member accesses (e.g. Map.Entry, @Outer.Inner) in referencedIdentifiers', () => {
+    const files: ValidatedFile[] = [
+      makeJavaFile(
+        'src/main/java/p/User.java',
+        [
+          'package p;',
+          '@Outer.Inner',
+          'public class User {',
+          '  java.util.Map.Entry<String, String> e;',
+          '  Object v = Holder.Status;',
+          '}',
+        ].join('\n')
+      ),
+      makeJavaFile('src/main/java/p/Entry.java', 'package p; public class Entry {}'),
+      makeJavaFile('src/main/java/p/Inner.java', 'package p; public @interface Inner {}'),
+      makeJavaFile('src/main/java/p/Status.java', 'package p; public enum Status {}'),
+    ];
+    const graph = buildLocalDependencyGraph(files);
+    expect(graph.imports.get('src/main/java/p/User.java')?.size).toBe(0);
+  });
+
+  it('M11: forbids importing an unnamed-package type into a named package within the same module', () => {
+    const files: ValidatedFile[] = [
+      makeJavaFile('mod-a/pom.xml', ''),
+      makeJavaFile('mod-a/Helper.java', 'public class Helper {}'),
+      makeJavaFile('mod-a/src/main/java/p/Main.java', 'package p; import Helper; public class Main {}'),
+    ];
+    const graph = buildLocalDependencyGraph(files);
+    expect(graph.imports.get('mod-a/src/main/java/p/Main.java')?.size).toBe(0);
+  });
+
+  it('L2: scopes Java enum|record declaration bonus away from Python files', () => {
+    const pyFiles: ValidatedFile[] = [
+      makeJavaFile('pkg/alpha.py', 'def f():\n    record payload = 1\n    return payload\n'),
+      makeJavaFile('pkg/bravo.py', 'def f():\n    other  payload = 1\n    return payload\n'),
+      makeJavaFile('pkg/gamma.py', 'def unrelated():\n    return 42\n'),
+      makeJavaFile('pkg/delta.py', 'def another():\n    return 99\n'),
+      makeJavaFile('pkg/epsilon.py', 'def misc():\n    return 0\n'),
+    ];
+    const res = selectTaskFiles(pyFiles, 'update payload');
+    const scoreAlpha = res.metadata.decisions.find(d => d.path === 'pkg/alpha.py')?.score;
+    const scoreBravo = res.metadata.decisions.find(d => d.path === 'pkg/bravo.py')?.score;
+    expect(scoreAlpha).toBeDefined();
+    expect(scoreAlpha).toBe(scoreBravo);
   });
 });

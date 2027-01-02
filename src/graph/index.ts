@@ -32,7 +32,11 @@ export {
 export function buildLocalDependencyGraph(files: ValidatedFile[]): LocalDependencyGraph {
   const normalizedToOriginal = new Map<string, string>();
   for (const f of files) {
-    normalizedToOriginal.set(f.relativePath.replace(/\\/g, '/'), f.relativePath);
+    const normalized = f.relativePath.replace(/\\/g, '/');
+    const existing = normalizedToOriginal.get(normalized);
+    if (existing === undefined || f.relativePath < existing) {
+      normalizedToOriginal.set(normalized, f.relativePath);
+    }
   }
   const fileSet = new Set(normalizedToOriginal.keys());
   const imports = new Map<string, Set<string>>();

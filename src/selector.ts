@@ -18,15 +18,24 @@ import { formatSingleFile, generateOutput } from './processor.js';
 import {
   LocalDependencyGraph,
   PythonImportRef,
-  JavaCompilationUnit,
+  JavaSourceSpan,
+  JavaPackageDecl,
   JavaImportRef,
+  JavaTypeKind,
+  JavaTypeDecl,
+  JavaScanResult,
+  JavaCompilationUnit,
+  JavaSourceRootKind,
   JavaSourceRoot,
+  JavaResolutionDiagnostic,
+  JavaGraphResolutionResult,
   buildLocalDependencyGraph,
   discoverJavaSourceRoots,
   isJavaTestFile,
   makeEdgeKey,
   parseJavaCompilationUnit,
   parsePythonImports,
+  resolveJavaGraphWithDiagnostics,
   stripJavaCommentsAndLiterals,
   stripPythonCommentsAndStrings,
 } from './graph/index.js';
@@ -42,9 +51,17 @@ export type {
   RelationshipKind,
   LocalDependencyGraph,
   PythonImportRef,
-  JavaCompilationUnit,
+  JavaSourceSpan,
+  JavaPackageDecl,
   JavaImportRef,
+  JavaTypeKind,
+  JavaTypeDecl,
+  JavaScanResult,
+  JavaCompilationUnit,
+  JavaSourceRootKind,
   JavaSourceRoot,
+  JavaResolutionDiagnostic,
+  JavaGraphResolutionResult,
 };
 export {
   buildLocalDependencyGraph,
@@ -52,6 +69,7 @@ export {
   isJavaTestFile,
   parseJavaCompilationUnit,
   parsePythonImports,
+  resolveJavaGraphWithDiagnostics,
   stripJavaCommentsAndLiterals,
   stripPythonCommentsAndStrings,
 };
@@ -459,15 +477,17 @@ function recordDependencyEdge(
  * Determines whether a relative path represents a test or spec file.
  */
 export function isTestFile(relativePath: string): boolean {
-  if (relativePath.endsWith('.java')) {
-    return isJavaTestFile(relativePath);
-  }
   const normalized = relativePath.replace(/\\/g, '/').toLowerCase();
-  return (
+  const matchesGenericTestConvention =
     normalized.includes('.test.') ||
     normalized.includes('.spec.') ||
     /(?:^|\/)tests?\//.test(normalized) ||
-    /(?:^|\/)__tests__\//.test(normalized) ||
+    /(?:^|\/)__tests__\//.test(normalized);
+  if (normalized.endsWith('.java')) {
+    return isJavaTestFile(relativePath) || matchesGenericTestConvention;
+  }
+  return (
+    matchesGenericTestConvention ||
     /(?:^|\/)(?:test_[^/]+\.py|[^/]+_test\.py)$/.test(normalized)
   );
 }
@@ -551,8 +571,12 @@ function scoreLexicalFile(
       reasons.add('content-term-match');
       matchedTerms.add(term);
 
-      // Declaration statement match bonus
-      const declRegex = new RegExp(`(?:class|interface|enum|record|type|function|def|const|let|var|export)\\s+[\\w]*${term}[\\w]*`, 'i');
+      // Declaration statement match bonus (scope Java-only enum|record keywords to .java files)
+      const isJavaFile = file.relativePath.toLowerCase().endsWith('.java');
+      const declKeywords = isJavaFile
+        ? 'class|interface|enum|record|type|function|def|const|let|var|export'
+        : 'class|interface|type|function|def|const|let|var|export';
+      const declRegex = new RegExp(`(?:${declKeywords})\\s+[\\w]*${term}[\\w]*`, 'i');
       if (declRegex.test(file.content)) {
         baseNonBodyScore += WEIGHT_DECLARATION * idf;
         matchedDeclaration = true;
