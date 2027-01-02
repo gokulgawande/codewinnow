@@ -123,7 +123,7 @@ export interface SelectionResult {
 // Named Algorithmic Constants
 // ============================================================================
 
-export const ALGORITHM_VERSION = '1.4.1';
+export const ALGORITHM_VERSION = '1.5.0';
 
 /** Weight for exact term match in file base name */
 export const WEIGHT_PATH_EXACT = 12.0;
@@ -193,7 +193,7 @@ export const DECAY_TEST_IMPORTER_WITH_INTENT = 0.65;
 
 /** Recognized source/config code extensions eligible for graph admission and code-level scoring */
 export const CODE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py', '.java',
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.py', '.java', '.sql',
 ]);
 
 /** Recognized documentation extensions discounted during scoring and excluded from primary code seeds */
@@ -485,6 +485,7 @@ function getEdgeKind(graph: LocalDependencyGraph, fromPath: string, toPath: stri
   const ext = path.posix.extname(fromPath.replace(/\\/g, '/')).toLowerCase();
   if (ext === '.py') return 'py-import';
   if (ext === '.java') return 'java-import';
+  if (ext === '.sql') return 'sql-lineage';
   return 'ts-relative';
 }
 
@@ -1025,13 +1026,22 @@ export function selectTaskFiles(
       c.supportingPaths.size > 0;
     const ext = path.extname(c.file.relativePath).toLowerCase();
     const isCode = CODE_EXTENSIONS.has(ext);
+    const isDbtSourceYaml =
+      (ext === '.yml' || ext === '.yaml') &&
+      Array.from(c.dependencyEdges.values()).some(
+        edge => edge.direction === 'imported-by' && edge.edgeKind === 'dbt-ref'
+      );
 
     let omissionReason: OmissionReasonCode | null = null;
     if (c.matchedTerms.size === 0 && !hasValidGraphRelation) {
       omissionReason = 'no-query-or-graph-match';
     } else if (c.isTest && c.matchedTerms.size === 0) {
       omissionReason = 'test-without-query-match';
-    } else if (!isCode && (c.matchedTerms.size === 0 || (!c.reasons.has('path-term-match') && c.lexicalScore < 10.0))) {
+    } else if (
+      !isCode &&
+      !isDbtSourceYaml &&
+      (c.matchedTerms.size === 0 || (!c.reasons.has('path-term-match') && c.lexicalScore < 10.0))
+    ) {
       omissionReason = 'non-code-insufficient-lexical';
     } else if (c.totalScore < cutoff) {
       omissionReason = 'below-score-cutoff';
