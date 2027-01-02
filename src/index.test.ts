@@ -2026,13 +2026,13 @@ describe('Manifest Schema Versioning & Compatibility (1.0.0 vs 1.1.0 vs 1.2.0)',
       candidateFilesCount: 1,
     });
     expect(generated.schemaVersion).toBe('1.2.0');
-    expect(generated.tool.version).toBe('0.2.0');
+    expect(generated.tool.version).toBe('0.3.0');
     expect(validateNew(generated)).toBe(true);
   });
 
   it('enforces version consistency across package.json, manifest tool.version, schemaVersion 1.2.0, and algorithmVersion 1.5.0', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'));
-    expect(pkg.version).toBe('0.2.0');
+    expect(pkg.version).toBe('0.3.0');
 
     const generated = buildManifest({
       result: processFull(

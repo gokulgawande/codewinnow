@@ -8,13 +8,13 @@
 
 *Give your coding agent the context it needs. Keep a record of exactly what it received.*
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg?style=flat-square)](https://opensource.org/licenses/Apache-2.0)
 [![Node.js Version](https://img.shields.io/badge/Node.js-%3E%3D22-brightgreen?style=flat-square)](https://nodejs.org/)
-[![Release: 0.2.0 Public Preview](https://img.shields.io/badge/Release-0.2.0%20Public%20Preview-blue.svg?style=flat-square)](https://github.com/gokulgawande/codewinnow)
+[![Release: 0.3.0 Public Preview](https://img.shields.io/badge/Release-0.3.0%20Public%20Preview-blue.svg?style=flat-square)](https://github.com/gokulgawande/codewinnow)
 
 </div>
 
-> **Public Preview (`0.2.0` on npm; `main` at `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`):** CodeWinnow is a public preview, not a `1.0.0` release. CLI flags, manifest fields, and selection heuristics may evolve before `1.0.0`. Held-out dependency-audit and budgeted selection evaluations have run (see [Section 10](#10-roadmap-evaluation-results-limitations--contributing), [`docs/ws5-phase-b-report.md`](docs/ws5-phase-b-report.md), and [`benchmarks/sql-slice-1/REPORT.md`](benchmarks/sql-slice-1/REPORT.md)); `--task` selection remains heuristic, with mixed budgeted graph-selection results. See [`CHANGELOG.md`](CHANGELOG.md) for release history.
+> **Public Preview (`0.3.0`; `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`):** CodeWinnow is a public preview, not `1.0.0`; CLI flags, manifest fields, and selection heuristics may evolve (see [`CHANGELOG.md`](https://github.com/gokulgawande/codewinnow/blob/main/CHANGELOG.md)). `--task` selection is heuristic with mixed budgeted results — see [Section 10](#10-roadmap-evaluation-results-limitations--contributing), [`docs/ws5-phase-b-report.md`](https://github.com/gokulgawande/codewinnow/blob/main/docs/ws5-phase-b-report.md), and [`benchmarks/sql-slice-1/REPORT.md`](https://github.com/gokulgawande/codewinnow/blob/main/benchmarks/sql-slice-1/REPORT.md).
 
 ---
 
@@ -34,10 +34,19 @@ Preparing repository context for AI coding workflows (Claude, GPT-4o, DeepSeek, 
 CodeWinnow is a **local-first, deterministic CLI** that packages repository context with inspectable guarantees:
 
 1. **Deterministic output:** Given the same directory state and flags, CodeWinnow produces the same sorted file list, formatted context packet, and SHA-256 digests.
-2. **Explainable selection (`--task`):** Ranks candidate files using deterministic lexical TF-IDF plus local dependency-graph expansion (up to 2 hops across TS/JS, Python `.py`, Java `.java`, and dbt/SQL `.sql` on `main` — see [Section 10](#10-roadmap-evaluation-results-limitations--contributing) for exact scope and held-out numbers) and prints per-file scores, matched terms, and reason codes (`--explain-selection`) to `stderr`.
+2. **Explainable selection (`--task`):** Ranks candidate files using deterministic lexical TF-IDF plus local dependency-graph expansion (up to 2 hops across TS/JS, Python `.py`, Java `.java`, and dbt/SQL `.sql` in `0.3.0` — see [Section 10](#10-roadmap-evaluation-results-limitations--contributing) for exact scope and held-out numbers) and prints per-file scores, matched terms, and reason codes (`--explain-selection`) to `stderr`.
 3. **Hard token-budget enforcement (`--max-output-tokens`):** Fails closed in export mode (exits with code `1` and writes no output file or clipboard content) if the final serialized output exceeds your configured token limit.
-4. **Reproducible, inspectable manifests (`--manifest`):** Emits a JSON report conforming to [`schemas/manifest-v1.json`](schemas/manifest-v1.json) recording every included file's path, byte size, token count, and SHA-256 hash, along with exclusions and redaction counts.
+4. **Reproducible, inspectable manifests (`--manifest`):** Emits a JSON report conforming to [`schemas/manifest-v1.json`](https://github.com/gokulgawande/codewinnow/blob/main/schemas/manifest-v1.json) recording every included file's path, byte size, token count, and SHA-256 hash, along with exclusions and redaction counts.
 5. **Local-first operation:** Runs entirely on your local filesystem with no hosted backend, telemetry, or remote indexing.
+
+| Language | Graph edges | Held-out result |
+| --- | --- | --- |
+| TypeScript / JavaScript | relative import/export/require | 29 TP, 1 FP (since fixed), 0 FN |
+| Python | static imports incl. parent `__init__.py` | 62/64 TP, 0 FP (both FNs since fixed) |
+| Java | imports + same-package | 101/101 TP, 0 FP, 0 FN |
+| SQL / dbt | `ref`/`source` + table/view lineage | 133 TP, 0 FP, 65 FN (67.2% recall) |
+
+Exact scope, abstention behaviour, and full evaluation detail are in [Section 10](#10-roadmap-evaluation-results-limitations--contributing).
 
 ---
 
@@ -55,6 +64,28 @@ codewinnow --version
 ```
 
 > **Package name note:** Install `codewinnow` only. Unrelated third-party packages on npm (such as `ctxforge` or `context-forge`) are not CodeWinnow.
+
+### 30-Second Example
+
+```bash
+codewinnow . -i "benchmarks/**,docs/**,.github/**" \
+  --task "Fix SQL dbt-ref edge extraction" \
+  --max-output-tokens 12000 \
+  --manifest qs-manifest.json \
+  -o qs-context.md
+```
+
+Captured output (`codewinnow@0.3.0`):
+
+```text
+- Scanning files...
+✓ Output written to .../qs-context.md
+  Format:       MARKDOWN
+  Tokens:       8,624 (cl100k_base)
+  Est. cost:    $0.0172 (proxy input-only estimate for GPT-6.2 Sol)
+  Pricing rate: $2/1M input tokens (OpenAI, verified 2026-12-01)
+✓ Manifest written to .../qs-manifest.json
+```
 
 ### Building from Source
 
@@ -86,25 +117,26 @@ console.log(ALGORITHM_VERSION, result.selectedFiles.map((f) => f.relativePath));
 
 ## 4. Practical Examples (Captured Output)
 
-All terminal outputs below were captured directly from `codewinnow@0.1.0` running against pinned public snapshots (`zod@v3.24.1` and `hono@v4.6.14`).
+All terminal outputs below were captured directly from `codewinnow@0.3.0` (`node dist/cli.mjs`) running against this repository itself.
 
 ### Example 1: Pack a Repository into a Deterministic Context Packet
 
 ```bash
-codewinnow /tmp/codewinnow-audit-snapshots/zod \
-  -i "deno/**,blog/**,static/**,.github/**" \
-  -o demo1-zod-context.md
+codewinnow . \
+  -i "benchmarks/**,docs/**,.github/**" \
+  -o ex1-context.md
 ```
 
 Captured terminal output:
 
 ```text
 - Scanning files...
-✓ Output written to .../demo1-zod-context.md
+✓ Output written to .../ex1-context.md
   Format:       MARKDOWN
-  Tokens:       210,867 (cl100k_base)
-  Est. cost:    $0.4217 (proxy input-only estimate for GPT-6.2 Sol)
+  Tokens:       169,861 (cl100k_base)
+  Est. cost:    $0.3397 (proxy input-only estimate for GPT-6.2 Sol)
   Pricing rate: $2/1M input tokens (OpenAI, verified 2026-12-01)
+  Security:     2 secrets redacted from 1 file(s)
 ```
 
 ### Example 2: Enforce a Hard Token Budget (Fail-Closed) & Generate a Manifest
@@ -112,81 +144,83 @@ Captured terminal output:
 Preview with `--dry-run`, or enforce a hard ceiling with `--max-output-tokens`. If the serialized output exceeds the budget, export halts with exit code `1` and writes nothing:
 
 ```bash
-codewinnow /tmp/codewinnow-audit-snapshots/zod \
-  -i "deno/**,blog/**,static/**,.github/**" \
-  -o demo2-blocked.md \
-  --max-output-tokens 100000
+codewinnow . \
+  -i "benchmarks/**,docs/**,.github/**" \
+  -o ex2-blocked.md \
+  --max-output-tokens 50000
 ```
 
-Captured terminal output:
+Captured terminal output (exit code `1`; `ex2-blocked.md` not created):
 
 ```text
 - Scanning files...
 
 ❌ Error: Output context exceeds token budget!
-  Generated tokens: 210,867
-  Configured limit: 100,000
-  (Budget exceeded by 110,867 tokens)
+  Generated tokens: 169,861
+  Configured limit: 50,000
+  (Budget exceeded by 119,861 tokens)
 No output file was written and clipboard copy was prevented.
 ```
 
 To export with an audit manifest when within budget (or without a ceiling):
 
 ```bash
-codewinnow /tmp/codewinnow-audit-snapshots/zod \
-  -i "deno/**,blog/**,static/**,.github/**" \
-  -o demo2-zod-context.md \
-  --manifest demo2-zod-manifest.json
+codewinnow . \
+  -i "benchmarks/**,docs/**,.github/**" \
+  -o ex2-context.md \
+  --manifest ex2-manifest.json
 ```
 
-### Example 3: Experimental Task-Aware Selection with Explainability
+### Example 3: Task-Aware Selection with Explainability
 
 ```bash
-codewinnow /tmp/codewinnow-audit-snapshots/hono \
-  -i "benchmarks/**,perf-measures/**,runtime-tests/**,build/**,docs/**" \
-  --task "Add timing header middleware for request duration tracking" \
+codewinnow . \
+  -i "benchmarks/**,docs/**,.github/**" \
+  --task "Fix SQL dbt-ref edge extraction" \
   --explain-selection \
-  --manifest demo3-hono-manifest.json \
-  -o demo3-hono-context.md
+  --manifest ex3-manifest.json \
+  -o ex3-context.md
 ```
 
-Captured `stderr` diagnostics + `stdout` summary (`11` of `302` candidate files selected, `38,746` tokens):
+Captured `stderr` diagnostics + `stdout` summary (`3` of `43` candidate files selected, `22,327` tokens):
 
 ```text
+- Scanning files...
 ================================================================
 CodeWinnow Task-Aware Context Selection Explanation
 ================================================================
-Task Query Hash   : 0e5c3da047db4e557c2fd98b49b971f908077d5a8a5084ae1b7a181ee9b49aed
-Candidates Scanned: 302
-Files Selected    : 11
-Context Tokens    : 38,746 tokens
+Task Query Hash   : 4f74aa5acad63e75e784d11bc1337b11a73a01032921e50058984f912b962e7a
+Candidates Scanned: 43
+Files Selected    : 3
+Candidates Omitted: 40
+Context Tokens    : 22,327 tokens
 
 Selected Files and Deterministic Reasons:
-  1. src/context.ts (Score: 199.80)
-     Reasons : content-term-match, local-import-dependency
-     Terms   : header, middleware, request
-     Graph   : via src/middleware/timing/timing.ts, src/types.ts
-...
-  7. src/middleware/timing/index.ts (Score: 299.92)
-     Reasons : content-term-match, local-importer-dependency, path-term-match
-     Terms   : middleware, timing
-     Graph   : via src/middleware/timing/timing.ts
-  8. src/middleware/timing/timing.ts (Score: 475.44)
-     Reasons : content-term-match, path-term-match
-     Terms   : duration, header, middleware, request, timing
+  1. src/graph/index.ts (Rank: #1, Role: primary-implementation, Score: 304.72, Density: 61.86, Tokens: 577)
+     Reasons : content-term-match, local-import-dependency, local-importer-dependency
+     Terms   : dbt, edge, extraction, ref, sql
+     Graph   : via src/graph/sql-resolver.ts, src/selector.ts
+  2. src/graph/sql-resolver.ts (Rank: #2, Role: primary-implementation, Score: 384.99, Density: 40.66, Tokens: 8020)
+     Reasons : content-term-match, local-import-dependency, path-term-match
+     Terms   : dbt, edge, extraction, ref, sql
+     Graph   : via src/graph/index.ts
+  3. src/selector.ts (Rank: #3, Role: primary-implementation, Score: 307.02, Density: 28.38, Tokens: 13690)
+     Reasons : content-term-match, local-importer-dependency
+     Terms   : dbt, edge, extraction, fix, ref, sql
+     Graph   : via src/graph/index.ts
+
+Omitted Candidates Summary:
+  - below-score-cutoff: 19
+  - no-query-or-graph-match: 18
+  - non-code-insufficient-lexical: 3
 ...
 ================================================================
-✓ Output written to .../demo3-hono-context.md
+✓ Output written to .../ex3-context.md
   Format:       MARKDOWN
-  Tokens:       38,746 (cl100k_base)
-  Est. cost:    $0.0775 (proxy input-only estimate for GPT-6.2 Sol)
+  Tokens:       22,327 (cl100k_base)
+  Est. cost:    $0.0447 (proxy input-only estimate for GPT-6.2 Sol)
   Pricing rate: $2/1M input tokens (OpenAI, verified 2026-12-01)
-  Security:     1 secrets redacted from 1 file(s)
-
-⚠️  Skipped Files:
-  Binary content detected (1):
-    bun.lockb
-✓ Manifest written to .../demo3-hono-manifest.json
+✓ Manifest written to .../ex3-manifest.json
 ```
 
 > **Note:** `--task` selection is heuristic and does not guarantee downstream model task success. Held-out budgeted evaluations show both wins and regressions (`HARMFUL` cells under tight budgets where graph-expanded neighbors displace direct lexical seeds); see [Section 10](#10-roadmap-evaluation-results-limitations--contributing).
@@ -195,7 +229,7 @@ Selected Files and Deterministic Reasons:
 
 ## 5. Manifest & Explainability Example
 
-Excerpt from `demo2-zod-manifest.json` generated by `codewinnow@0.1.0` (validated against [`schemas/manifest-v1.json`](schemas/manifest-v1.json)):
+Excerpt from `demo2-zod-manifest.json` generated by `codewinnow@0.1.0` (validated against [`schemas/manifest-v1.json`](https://github.com/gokulgawande/codewinnow/blob/main/schemas/manifest-v1.json)):
 
 ```json
 {
@@ -267,7 +301,7 @@ Excerpt from `demo2-zod-manifest.json` generated by `codewinnow@0.1.0` (validate
 }
 ```
 
-> **Schema note:** The captured `codewinnow@0.1.0` excerpt above uses `"schemaVersion": "1.0.0"`. CodeWinnow `0.2.0` emits `"schemaVersion": "1.1.0"`. Current `main` manifests emit `"schemaVersion": "1.2.0"` (`"algorithmVersion": "1.5.0"`), backward-compatible with `"1.0.0"` and `"1.1.0"` under [`schemas/manifest-v1.json`](schemas/manifest-v1.json), adding `tokenAccounting.contentTokensSum` / `framingOverheadTokens`, separated `exclusionBreakdown` (`scanner`, `mandatorySensitive`, hashed zero-traversal `userIgnoreRules`, and aggregate `repositoryIgnore`), and full per-candidate `selection.omissions` telemetry.
+> **Schema note:** The captured `codewinnow@0.1.0` excerpt above uses `"schemaVersion": "1.0.0"`. CodeWinnow `0.2.0` emits `"schemaVersion": "1.1.0"`. Current `0.3.0` manifests emit `"schemaVersion": "1.2.0"` (`"algorithmVersion": "1.5.0"`), backward-compatible with `"1.0.0"` and `"1.1.0"` under [`schemas/manifest-v1.json`](https://github.com/gokulgawande/codewinnow/blob/main/schemas/manifest-v1.json), adding `tokenAccounting.contentTokensSum` / `framingOverheadTokens`, separated `exclusionBreakdown` (`scanner`, `mandatorySensitive`, hashed zero-traversal `userIgnoreRules`, and aggregate `repositoryIgnore`), and full per-candidate `selection.omissions` telemetry.
 
 Manifests record relative paths, byte counts, `cl100k_base` token counts, SHA-256 digests, exclusion reasons, and redaction rule counts. Raw file contents, redacted secret values, raw `--task` descriptions, and private ignore-rule directory literals are never written to the manifest.
 
@@ -286,7 +320,7 @@ Manifests record relative paths, byte counts, `cl100k_base` token counts, SHA-25
 
 Several strong open-source tools exist for packing repositories for LLMs. The comparison below is **as of 2026-12-01** based on official documentation for [Repomix](https://repomix.com/guide/), [Gitingest](https://github.com/coderamp-labs/gitingest), and [Code2Prompt](https://code2prompt.dev/docs/):
 
-| Capability | **CodeWinnow (`0.2.0` Preview)** | **[Repomix](https://repomix.com/guide/)** | **[Gitingest](https://github.com/coderamp-labs/gitingest)** | **[Code2Prompt](https://code2prompt.dev/docs/)** |
+| Capability | **CodeWinnow (`0.3.0` Preview)** | **[Repomix](https://repomix.com/guide/)** | **[Gitingest](https://github.com/coderamp-labs/gitingest)** | **[Code2Prompt](https://code2prompt.dev/docs/)** |
 | :--- | :--- | :--- | :--- | :--- |
 | **Runtime / Install** | Node.js (`>=22`), `npx codewinnow` | Node.js, `npx repomix` | Python (`pip` / `pipx`) & web service | Rust CLI, Python SDK, MCP server |
 | **Primary Scope** | Local-first deterministic packing & audit manifests | Local & remote GitHub repo packing, Tree-sitter `--compress`, MCP | Local & remote GitHub URLs into `digest.txt` | Fast Rust ingestion, Handlebars templates, Git diffs/logs |
@@ -360,8 +394,8 @@ npx codewinnow . --ignore "personas/test-user/**,clients/acme/**,internal/**" --
 ## 8. Supported Node.js Versions & Dependencies
 
 * **Supported Runtime:** Node.js 22 or newer (`>=22`, ESM).
-* **CodeWinnow License:** MIT — see [`LICENSE`](LICENSE).
-* **Third-Party Dependency Licenses:** Production dependencies are installed externally by npm/pnpm (not bundled into `dist/index.mjs` or `dist/cli.mjs`) under `MIT`, `BlueOak-1.0.0`, and `ISC`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the complete 29-package inventory and upstream links (including the Blue Oak Model License 1.0.0).
+* **CodeWinnow License:** Apache-2.0 — see [`LICENSE`](https://github.com/gokulgawande/codewinnow/blob/main/LICENSE) and [`NOTICE`](https://github.com/gokulgawande/codewinnow/blob/main/NOTICE) (versions prior to `0.3.0` remain under the MIT License).
+* **Third-Party Dependency Licenses:** Production dependencies are installed externally by npm/pnpm (not bundled into `dist/index.mjs` or `dist/cli.mjs`) under `MIT`, `BlueOak-1.0.0`, and `ISC`. See [`THIRD_PARTY_NOTICES.md`](https://github.com/gokulgawande/codewinnow/blob/main/THIRD_PARTY_NOTICES.md) for the complete 29-package inventory and upstream links (including the Blue Oak Model License 1.0.0).
 
 ---
 
@@ -399,22 +433,22 @@ Options:
 
 ## 10. Roadmap, Evaluation Results, Limitations & Contributing
 
-* **Current versions on `main` (unreleased ahead of `0.3.0`):** `package.json: "0.2.0"`, `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`. See [`CHANGELOG.md`](CHANGELOG.md) for release history.
+* **Current versions (`0.3.0`):** `package.json: "0.3.0"`, `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`. See [`CHANGELOG.md`](https://github.com/gokulgawande/codewinnow/blob/main/CHANGELOG.md) for release history.
   * In `codewinnow@0.1.0`, `--task` import-graph expansion supported relative TypeScript/JavaScript imports only (`schemaVersion: "1.0.0"`, `algorithmVersion: "1.0.0"`).
   * In `codewinnow@0.2.0` (`schemaVersion: "1.1.0"`, `algorithmVersion: "1.1.0"`), `--task` selection added static Python (`.py`) import-graph expansion alongside TypeScript/JavaScript.
 * **Language dependency-graph support & held-out evidence (exact scope):**
-  * **Java (`.java`, on `main`):** Source-level dependency resolution (`java-import`, `java-same-package`) across Maven/Gradle source roots. WS5 Phase B held-out audit (`algorithmVersion: "1.4.0"`): **`101/101` TP, `0` FP, `0` FN** across `awaitility` and `spotless` (`16/16` OOS TP; real-world duplicate-FQN ambiguity was not triggered — `0` ambiguous diagnostics).
-  * **Python (`.py`):** Static import resolution across repo root, `src/`, and constrained descriptor roots (with Reliability Slice 1 ignores/precedence/CR/brace parsing). WS5 Phase B held-out audit (`algorithmVersion: "1.4.0"`): **`62/64` TP, `0` FP, `2` FN** across `click` and `starlette` (`16/16` OOS TP). Both FNs were the missing parent `__init__.py` defect (**P-H4**), which has **since been fixed** on `main` (`algorithmVersion: "1.4.1"`, with `__init__.py` excluded from out-degree boost normalization).
-  * **TypeScript / JavaScript (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`):** Static relative `import`/`export`/`require` resolution across JS/TS extensions, `.json`, and `index.*` files. WS5 Phase B held-out audit (`algorithmVersion: "1.4.0"`): **`29` TP, `1` FP (JSDoc comment example), `0` FN** across `unstorage` and `hono` (`16/16` OOS TP). Comment, string, template, and regex literal extraction (**`DEF-TS-COMMENTS`**) has **since been fixed** on `main`.
-  * **SQL / dbt (`.sql`, on `main`, `algorithmVersion: "1.5.0"`):** Scoped specifically to dbt `ref`/`source` plus in-repo table/view lineage (`dbt-ref`, `sql-lineage`; Jinja extracted outside SQL comments/strings/dynamic blocks, dollar-quotes and `E'...'` skipped, CTEs/temp tables/table functions excluded, `dbt-ref` takes precedence over `sql-lineage`, and dbt source YAML targeted by a `dbt-ref` edge is eligible via graph relation). Across 3 held-out public dbt repositories (`jaffle_shop_duckdb`, `fivetran/dbt_github`, `fivetran/dbt_stripe`; `121` evaluated models, `198` expected in-repo `manifest.json` dependencies), SQL slice 1 emitted **`133` `dbt-ref` edges at `100%` precision (`133 TP / 0 FP / 65 FN`, `67.2%` recall, `74` abstentions reported separately)**, with misses from conditional Jinja (`{% if %}`) and macro-mediated source loading (`fivetran_utils.union_*`). See [`benchmarks/sql-slice-1/REPORT.md`](benchmarks/sql-slice-1/REPORT.md).
+  * **Java (`.java`, in `0.3.0`):** Source-level dependency resolution (`java-import`, `java-same-package`) across Maven/Gradle source roots. WS5 Phase B held-out audit (`algorithmVersion: "1.4.0"`): **`101/101` TP, `0` FP, `0` FN** across `awaitility` and `spotless` (`16/16` OOS TP; real-world duplicate-FQN ambiguity was not triggered — `0` ambiguous diagnostics).
+  * **Python (`.py`):** Static import resolution across repo root, `src/`, and constrained descriptor roots (with Reliability Slice 1 ignores/precedence/CR/brace parsing). WS5 Phase B held-out audit (`algorithmVersion: "1.4.0"`): **`62/64` TP, `0` FP, `2` FN** across `click` and `starlette` (`16/16` OOS TP). Both FNs were the missing parent `__init__.py` defect (**P-H4**), which has **since been fixed** in `0.3.0` (`algorithmVersion: "1.4.1"`, with `__init__.py` excluded from out-degree boost normalization).
+  * **TypeScript / JavaScript (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`):** Static relative `import`/`export`/`require` resolution across JS/TS extensions, `.json`, and `index.*` files. WS5 Phase B held-out audit (`algorithmVersion: "1.4.0"`): **`29` TP, `1` FP (JSDoc comment example), `0` FN** across `unstorage` and `hono` (`16/16` OOS TP). Comment, string, template, and regex literal extraction (**`DEF-TS-COMMENTS`**) has **since been fixed** in `0.3.0`.
+  * **SQL / dbt (`.sql`, in `0.3.0`, `algorithmVersion: "1.5.0"`):** Scoped specifically to dbt `ref`/`source` plus in-repo table/view lineage (`dbt-ref`, `sql-lineage`; Jinja extracted outside SQL comments/strings/dynamic blocks, dollar-quotes and `E'...'` skipped, CTEs/temp tables/table functions excluded, `dbt-ref` takes precedence over `sql-lineage`, and dbt source YAML targeted by a `dbt-ref` edge is eligible via graph relation). Across 3 held-out public dbt repositories (`jaffle_shop_duckdb`, `fivetran/dbt_github`, `fivetran/dbt_stripe`; `121` evaluated models, `198` expected in-repo `manifest.json` dependencies), SQL slice 1 emitted **`133` `dbt-ref` edges at `100%` precision (`133 TP / 0 FP / 65 FN`, `67.2%` recall, `74` abstentions reported separately)**, with misses from conditional Jinja (`{% if %}`) and macro-mediated source loading (`fivetran_utils.union_*`). See [`benchmarks/sql-slice-1/REPORT.md`](https://github.com/gokulgawande/codewinnow/blob/main/benchmarks/sql-slice-1/REPORT.md).
   * **Other languages:** Files with other extensions remain eligible for lexical matching when scored as text, without language-specific dependency-graph parsing.
 * **Held-out budgeted selection results (mixed — not all positive):**
-  * **WS5 Phase B (`algorithmVersion: "1.4.0"`, 6 held-out repos, 24 tasks; [`docs/ws5-phase-b-report.md`](docs/ws5-phase-b-report.md)):**
+  * **WS5 Phase B (`algorithmVersion: "1.4.0"`, 6 held-out repos, 24 tasks; [`docs/ws5-phase-b-report.md`](https://github.com/gokulgawande/codewinnow/blob/main/docs/ws5-phase-b-report.md)):**
     * *Graph-lift cells (4K/8K primary cells, default arm):* Stage 1 had `1 PASS / 5 NEUTRAL / 0 HARMFUL`; Stage 2 had **`1 PASS / 3 NEUTRAL / 2 HARMFUL`** (`ts-js @ 8K`: `-0.0625`, `java @ 4K`: `-0.0833`, from graph-expanded neighbors displacing core seeds); pooled fixed default arm: **`0 PASS / 6 NEUTRAL / 0 HARMFUL`**.
     * *Ranking regression:* `qroot-density` trailed pre-WS5 `sqrt-density` on both unseen stages (Stage 1: `-0.0167`, Stage 2: `-0.0382`, **pooled `-0.0274`**, `2W/16T/6L`).
     * *Protocol deviation disclosure:* The Phase B dependency audit sampled **4 files per language per stage (24 files total)** against a pre-registered plan of roughly **10–12 files per language per stage (60–72 files total)**.
-  * **SQL slice 1 (`algorithmVersion: "1.5.0"`, 3 held-out dbt repos, 6 cells at `4,000` tokens; [`benchmarks/sql-slice-1/REPORT.md`](benchmarks/sql-slice-1/REPORT.md)):** **`1 PASS / 4 NEUTRAL / 1 HARMFUL`** (`stripe-2`: `2/6 → 0/6`, `-0.3333`, from graph expansion displacing direct lexical seeds under the tight budget).
-* **Unreleased on `main` (highlights):**
+  * **SQL slice 1 (`algorithmVersion: "1.5.0"`, 3 held-out dbt repos, 6 cells at `4,000` tokens; [`benchmarks/sql-slice-1/REPORT.md`](https://github.com/gokulgawande/codewinnow/blob/main/benchmarks/sql-slice-1/REPORT.md)):** **`1 PASS / 4 NEUTRAL / 1 HARMFUL`** (`stripe-2`: `2/6 → 0/6`, `-0.3333`, from graph expansion displacing direct lexical seeds under the tight budget).
+* **Included in `0.3.0` (highlights):**
   * **`DEF-LIB-IMPORT` closed:** Side-effect-free library entrypoint (`dist/index.mjs` + `dist/index.d.mts`, mapped via `package.json` `exports`) separated from CLI binary (`dist/cli.mjs`).
   * **Security fixes (B-04, B-05):** Root-confined repo config `manifest` paths, `--dry-run` no-write (including manifests), `isSensitivePath` on `realpath`-resolved targets in `getFiles` and `readFiles`, and 10 MB default per-file cap in `readFiles`.
   * **Python Reliability Slice 1 + `P-H4` closed (`algorithmVersion: "1.4.1"`):** `()`/`[]`/`{}` depth tracking, bare `\r` handling, package-over-module precedence, `conftest.py` test classification, default venv/cache ignores, constrained descriptor roots, locality precedence, root-bounded parent `__init__.py` edges (`P-H4` closed), and `__init__.py` excluded from out-degree normalization.
@@ -426,4 +460,4 @@ Options:
   * Token estimation uses `cl100k_base` (proxy for non-`cl100k_base` models).
   * Secret redaction is heuristic and best-effort.
 * **Near-term roadmap:** Addressing graph-expanded seed displacement (`DEF-GRAPH-DISPLACEMENT`), fresh held-out evaluation of post-fix TS/Python resolvers and ranking (`sqrt` vs `qroot`), and schema-stabilized `1.0.0` CLI contracts.
-* **Contributing:** Issues and PRs are welcome at <https://github.com/gokulgawande/codewinnow>. Please run `pnpm test`, `pnpm run build`, and `npm pack --dry-run` before submitting changes, and report security issues privately per [`SECURITY.md`](SECURITY.md).
+* **Contributing:** Issues and PRs are welcome at <https://github.com/gokulgawande/codewinnow>. Please run `pnpm test`, `pnpm run build`, and `npm pack --dry-run` before submitting changes, and report security issues privately per [`SECURITY.md`](https://github.com/gokulgawande/codewinnow/blob/main/SECURITY.md).

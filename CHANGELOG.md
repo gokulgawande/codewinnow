@@ -2,9 +2,11 @@
 
 All notable changes to CodeWinnow are documented in this file.
 
-## Unreleased
+## 0.3.0 (2027-01-02)
 
-Current versions on `main`: `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"` (package remains `0.2.0` until the `0.3.0` release).
+Versions: package `0.3.0`, `algorithmVersion: "1.5.0"`, `schemaVersion: "1.2.0"`.
+
+- **Licence change (MIT → Apache-2.0):** Versions before `0.3.0` remain MIT; `0.3.0` onward is licensed under Apache-2.0 (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
 
 - **Library / CLI packaging split (`DEF-LIB-IMPORT`):** Separated side-effect-free ESM library entrypoint (`dist/index.mjs` + `dist/index.d.mts`, mapped via `package.json` `exports`) from CLI binary (`dist/cli.mjs`, `bin.codewinnow`), moved `program.parse()` inside `runCli()`, constructed `new Command()` per invocation, and guarded execution via `realpathSync`.
 - **Security fixes (B-04, B-05):** Root-confined repository config `manifest` paths against `realpath(targetDir)` (rejecting absolute, `~`, `..` escape, and symlinked targets/ancestors; explicit CLI `--manifest` remains user-controlled), disabled manifest writes during `--dry-run`, added `isSensitivePath` checks on `realpath`-resolved targets in `getFiles` and `readFiles`, and enforced the 10 MB default per-file cap in exported `readFiles` / `readFileInfo`.

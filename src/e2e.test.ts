@@ -10,10 +10,8 @@ describe('CodeWinnow E2E CLI Tests', () => {
   const cliPath = path.resolve(projectRoot, 'dist/cli.mjs');
 
   beforeAll(() => {
-    // Ensure the latest dist/cli.mjs is built before running E2E tests
-    if (!fs.existsSync(cliPath)) {
-      execSync('npm run build', { cwd: projectRoot, stdio: 'pipe' });
-    }
+    // dist/ is freshly built once per test run by vitest.global-setup.ts
+    expect(fs.existsSync(cliPath)).toBe(true);
 
     // Set up a clean temporary test workspace
     testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codewinnow-e2e-'));
@@ -51,7 +49,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
     });
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('0.2.0');
+    expect(result.stdout).toContain('0.3.0');
   });
 
   it('should execute --dry-run and output correct summary without writing files', () => {
@@ -393,7 +391,7 @@ describe('CodeWinnow E2E CLI Tests', () => {
       // 4. Test npx codewinnow --version
       const versionResult = spawnSync('npx', ['codewinnow', '--version'], { cwd: consumerDir, encoding: 'utf-8' });
       expect(versionResult.status).toBe(0);
-      expect(versionResult.stdout.trim()).toBe('0.2.0');
+      expect(versionResult.stdout.trim()).toBe('0.3.0');
 
       // 5. Test npx codewinnow --help
       const helpResult = spawnSync('npx', ['codewinnow', '--help'], { cwd: consumerDir, encoding: 'utf-8' });
