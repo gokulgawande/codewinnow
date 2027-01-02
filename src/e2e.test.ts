@@ -7,10 +7,10 @@ import { spawnSync, execSync } from 'child_process';
 describe('CodeWinnow E2E CLI Tests', () => {
   let testDir: string;
   const projectRoot = path.resolve(__dirname, '..');
-  const cliPath = path.resolve(projectRoot, 'dist/index.mjs');
+  const cliPath = path.resolve(projectRoot, 'dist/cli.mjs');
 
   beforeAll(() => {
-    // Ensure the latest dist/index.mjs is built before running E2E tests
+    // Ensure the latest dist/cli.mjs is built before running E2E tests
     if (!fs.existsSync(cliPath)) {
       execSync('npm run build', { cwd: projectRoot, stdio: 'pipe' });
     }

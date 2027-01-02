@@ -2,10 +2,18 @@
   "name": "codewinnow",
   "version": "0.2.0",
   "description": "Local-first CLI for deterministic codebase context packs, fail-closed token budgets, and per-file SHA-256 audit manifests for AI coding agents.",
-  "main": "dist/index.mjs",
-  "types": "dist/index.d.mts",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": {
-    "codewinnow": "dist/index.mjs"
+    "codewinnow": "./dist/cli.mjs"
   },
   "files": [
     "dist",
@@ -14,8 +22,8 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format esm --dts --clean",
-    "dev": "tsup src/index.ts --format esm --dts --watch",
+    "build": "tsup",
+    "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest"
   },
