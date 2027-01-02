@@ -388,6 +388,13 @@ export async function getFiles(
         continue;
       }
 
+      // Mandatory sensitive-path check on the resolved realpath target
+      const realRelativePath = path.relative(realRoot, realPath).replace(/\\/g, '/');
+      if (isSensitivePath(realRelativePath)) {
+        skippedFiles.push({ path: normalizedPath, reason: 'sensitive-file' });
+        continue;
+      }
+
       // 5. Per-file size limit check
       const stats = fs.statSync(realPath);
       if (stats.size > maxFileSize) {
@@ -473,12 +480,18 @@ export async function getFiles(
 }
 
 /**
- * Converts validated files or string paths to FileInfo array
+ * Converts validated files or string paths to FileInfo array.
+ *
+ * For string paths, enforces the same mandatory protections as `getFiles`:
+ * - Rejects sensitive paths on both the input path and its realpath-resolved target (`sensitive-file`).
+ * - Rejects symlinks resolving outside `rootDir` (`symlink-outside-root`).
+ * - Enforces `maxFileSize` (defaults to 10 MB, matching `getFiles`), skipping oversized files (`file-too-large`).
  */
 export async function readFiles(
-  rootDir: string, 
-  files: (ValidatedFile | string)[], 
-  skippedFiles: SkippedFile[] = []
+  rootDir: string,
+  files: (ValidatedFile | string)[],
+  skippedFiles: SkippedFile[] = [],
+  maxFileSize: number = 10 * 1024 * 1024
 ): Promise<FileInfo[]> {
   const results: FileInfo[] = [];
   const absoluteRoot = path.resolve(rootDir);
@@ -505,11 +518,28 @@ export async function readFiles(
       });
     } else if (typeof item === 'string') {
       const normalizedItem = item.replace(/\\/g, '/');
-      const fullPath = path.join(absoluteRoot, item);
+      if (isSensitivePath(normalizedItem)) {
+        skippedFiles.push({ path: normalizedItem, reason: 'sensitive-file' });
+        continue;
+      }
+
+      const fullPath = path.join(realRoot, item);
       try {
         const realPath = fs.realpathSync(fullPath);
         if (!isWithinRoot(realPath, realRoot)) {
           skippedFiles.push({ path: normalizedItem, reason: 'symlink-outside-root' });
+          continue;
+        }
+
+        const realRelativePath = path.relative(realRoot, realPath).replace(/\\/g, '/');
+        if (isSensitivePath(realRelativePath)) {
+          skippedFiles.push({ path: normalizedItem, reason: 'sensitive-file' });
+          continue;
+        }
+
+        const stats = fs.statSync(realPath);
+        if (stats.size > maxFileSize) {
+          skippedFiles.push({ path: normalizedItem, reason: 'file-too-large' });
           continue;
         }
 
@@ -554,10 +584,11 @@ export async function readFiles(
  * Read a single file's content and create FileInfo
  */
 export async function readFileInfo(
-  rootDir: string, 
-  file: string, 
-  skippedFiles: SkippedFile[] = []
+  rootDir: string,
+  file: string,
+  skippedFiles: SkippedFile[] = [],
+  maxFileSize?: number
 ): Promise<FileInfo | null> {
-  const infos = await readFiles(rootDir, [file], skippedFiles);
+  const infos = await readFiles(rootDir, [file], skippedFiles, maxFileSize);
   return infos.length > 0 ? infos[0] : null;
 }

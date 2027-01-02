@@ -11,6 +11,98 @@ export const LEGACY_CONFIG_FILENAMES = ['.ctxforgerc', '.ctxforge.json', '.ctxfo
 
 export const CONFIG_FILENAMES = [...PRIMARY_CONFIG_FILENAMES, ...LEGACY_CONFIG_FILENAMES];
 
+function isWithinDirectory(resolvedPath: string, realRootDir: string): boolean {
+  const normalizedResolved = path.resolve(resolvedPath);
+  const normalizedRoot = path.resolve(realRootDir);
+  if (normalizedResolved === normalizedRoot) {
+    return true;
+  }
+  const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
+  return normalizedResolved.startsWith(prefix);
+}
+
+/**
+ * Validate and root-confine a config-supplied manifest path against the target repository root.
+ * Rejects absolute paths, home-relative (~) paths, parent-directory escapes, and symlinks
+ * whose target resolves outside the target root (or symlinked manifest files themselves).
+ */
+export function resolveConfinedConfigManifestPath(
+  manifestValue: string,
+  targetDir: string,
+  sourcePath: string
+): string {
+  const trimmed = manifestValue.trim();
+  if (!trimmed) {
+    throw new Error(`Invalid "manifest" in ${sourcePath}: must be a non-empty string file path`);
+  }
+
+  if (trimmed === '~' || trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    throw new Error(`Invalid "manifest" in ${sourcePath}: home-relative paths are not allowed in repository config`);
+  }
+
+  if (path.isAbsolute(trimmed) || /^[a-zA-Z]:/.test(trimmed) || trimmed.startsWith('\\\\')) {
+    throw new Error(`Invalid "manifest" in ${sourcePath}: absolute paths are not allowed in repository config`);
+  }
+
+  const absoluteRoot = path.resolve(targetDir);
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(absoluteRoot);
+  } catch {
+    realRoot = absoluteRoot;
+  }
+
+  const candidate = path.resolve(realRoot, trimmed);
+  if (!isWithinDirectory(candidate, realRoot) || candidate === realRoot) {
+    throw new Error(`Invalid "manifest" in ${sourcePath}: path "${trimmed}" escapes the target directory`);
+  }
+
+  // Reject a manifest path that is itself a symlink (existing or dangling)
+  try {
+    const stat = fs.lstatSync(candidate);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Invalid "manifest" in ${sourcePath}: symlink manifest targets are not allowed in repository config`);
+    }
+  } catch (err) {
+    if (!(err instanceof Error && 'code' in err && err.code === 'ENOENT')) {
+      throw err;
+    }
+  }
+
+  // Walk upward to the deepest existing ancestor and verify its realpath stays within realRoot
+  let ancestor = candidate;
+  const trailingSegments: string[] = [];
+  while (true) {
+    try {
+      fs.lstatSync(ancestor);
+      break;
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+        const parent = path.dirname(ancestor);
+        if (parent === ancestor) {
+          throw new Error(`Invalid "manifest" in ${sourcePath}: path "${trimmed}" escapes the target directory`);
+        }
+        trailingSegments.unshift(path.basename(ancestor));
+        ancestor = parent;
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  const realAncestor = fs.realpathSync(ancestor);
+  if (!isWithinDirectory(realAncestor, realRoot)) {
+    throw new Error(`Invalid "manifest" in ${sourcePath}: path "${trimmed}" escapes the target directory via symlink`);
+  }
+
+  const confinedPath = path.resolve(realAncestor, ...trailingSegments);
+  if (!isWithinDirectory(confinedPath, realRoot) || confinedPath === realRoot) {
+    throw new Error(`Invalid "manifest" in ${sourcePath}: path "${trimmed}" escapes the target directory`);
+  }
+
+  return confinedPath;
+}
+
 /**
  * Validate and normalize configuration object
  */
@@ -121,7 +213,11 @@ export function loadConfigFile(targetDir: string): ConfigFileOptions | null {
         throw new Error(`Configuration file "${filename}" must contain a JSON object`);
       }
 
-      return validateConfigObject(parsed as Record<string, unknown>, filename);
+      const validated = validateConfigObject(parsed as Record<string, unknown>, filename);
+      if (validated.manifest !== undefined) {
+        validated.manifest = resolveConfinedConfigManifestPath(validated.manifest, absoluteDir, filename);
+      }
+      return validated;
     } else {
       // Plaintext line-delimited ignore patterns
       const lines = content

@@ -233,17 +233,7 @@ async function main(options: CliOptions, targetPath: string, absolutePath: strin
       printDryRunResult(result, maxFileSizeMb, maxTotalSizeMb);
 
       if (manifestFilePath) {
-        const manifest = buildManifest({
-          result,
-          targetDir: targetPath,
-          skippedFiles,
-          maxFileSizeMb,
-          maxTotalSizeMb,
-          candidateFilesCount: validatedFiles.length,
-          ignoreAudit: ignoreAuditCollector.report,
-        });
-        fs.writeFileSync(manifestFilePath, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
-        console.log(chalk.green(`✓ Manifest written to ${manifestPath}`));
+        console.log(chalk.gray(`ℹ️  Dry run: manifest file was not written (${manifestPath}).`));
       }
 
       printSkippedSummary(skippedFiles, false);
